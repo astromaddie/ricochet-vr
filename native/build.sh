@@ -6,8 +6,8 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(dirname "$here")
-build=${1:-$HOME/build/ricochet-vr/frame}
-export FRAME_SYSROOT="${2:-$HOME/build/ricochet-vr/sysroot}"
+build=$(realpath -m "${1:-$HOME/build/ricochet-vr/frame}")
+export FRAME_SYSROOT="$(realpath -m "${2:-$HOME/build/ricochet-vr/sysroot}")"
 jobs=${JOBS:-8}
 # pkg-config must only see the ARM64 packages
 export PKG_CONFIG_LIBDIR="$FRAME_SYSROOT/usr/lib/aarch64-linux-gnu/pkgconfig" PKG_CONFIG_SYSROOT_DIR="$FRAME_SYSROOT"
@@ -17,6 +17,7 @@ libs=$FRAME_SYSROOT/usr/lib/aarch64-linux-gnu
 src=$build/src
 package=$build/package
 mkdir -p "$src"
+cd "$build"
 rsync -a --delete --exclude .git --include /game --include /3rdparty --exclude '/*' --exclude '/3rdparty/xash3d-fwgs/build*' \
   --exclude '.lock-waf*' --exclude '.waf3-*' --exclude __pycache__ "$top/" "$src/"
 for p in "$here"/patches/*.patch; do
