@@ -88,8 +88,9 @@ def find_game(data):
     for root in steam_installs(60):
         if has_game(root):
             return root
-    if has_game(data):
-        return data
+    for root in (data, data.parent / "RicochetVR"):  # the test title finds the copy beside its own folder
+        if has_game(root):
+            return root
     sys.exit(f"Install Ricochet (Steam app 60), or copy its ricochet and valve folders to {data}.")
 
 

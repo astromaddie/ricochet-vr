@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # Install and test Ricochet VR on a Steam Frame from WSL or Linux. See docs/STEAM_FRAME.md.
 #
-#   native/frame.sh install PACKAGE        install the devkit title RicochetVRTest
+#   native/frame.sh install library PACKAGE   the library entry "Ricochet VR", added through the running client
+#   native/frame.sh install test PACKAGE      the devkit title RicochetVRTest, with a data folder of its own
+#   native/frame.sh remove test               take the test title and its data out again
 #   native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT ["COMMANDS"]
-#                                          a short muted run of it: ARGS go to the engine (e.g.
+#                                          a short muted run of the test title: ARGS go to the engine (e.g.
 #                                          "+map rc_deathmatch"), OPTIONS to RICOCHETVR_TEST (render,timing,
 #                                          dump=N,exit=N) and COMMANDS to RICOCHETVR_TEST_COMMANDS
-#                                          (FRAME:COMMAND|...); the log and eye dumps land in OUT
+#                                          (FRAME:COMMAND|...); the log and eye dumps land in OUT.
+#                                          FRAME_ENTRY=library runs the library entry instead
+#   FRAME_ART=FOLDER with install library: its icon and library pictures (see make_art.py)
 #
 # FRAME_HELD=1: the booking is already held by FRAME_SESSION (a batch). Otherwise each command books
 # the Frame with frame-lock.sh, checks nothing else is running, and releases the booking when it ends.
@@ -17,27 +21,41 @@ host="${FRAME_HOST:-frame}"
 lock="${FRAME_LOCK:-$HOME/.local/bin/frame-lock.sh}"
 me="${FRAME_SESSION:-ricochet-vr}"
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-title=RicochetVRTest
-folder="devkit-game/$title"
-dir="/home/steamos/$folder"
-data=.local/share/RicochetVR
+refresh=120
 vrcmd=/opt/steamvr/bin/linuxarm64/vrcmd
+
+kind() {
+    case "${1:-}" in
+        # The test title has its own data folder, so it never touches the real settings
+        test) title=RicochetVRTest ;;
+        library) title=RicochetVR ;;
+        *) echo "say test or library" >&2; exit 2 ;;
+    esac
+    folder="devkit-game/$title" dir="/home/steamos/devkit-game/$title" data=".local/share/$title"
+}
 
 remote() { ssh -n -o ConnectTimeout=10 "$host" "$@"; }
 remote_script() { ssh -o ConnectTimeout=10 "$host" "bash -s -- $(printf '%q ' "$@")"; }
 
 # FRAME_HELD=1: the caller already holds the booking for a batch (claim once, release once), so the
-# commands only check it's still ours
+# commands only check it's still ours and has the time this one takes
 held() {
-    case "$("$lock" status)" in
-        "HELD by $me for"*) ;;
-        *) echo "the Frame isn't booked by $me" >&2; exit 1 ;;
-    esac
+    local status left
+    status=$("$lock" status | head -n 1)
+    if [[ ! "$status" =~ ^"HELD by $me for "(([0-9]+)m)?(([0-9]+)s)?\ more ]]; then
+        echo "the Frame isn't booked by $me" >&2; exit 1
+    fi
+    left=$(( ${BASH_REMATCH[2]:-0} * 60 + ${BASH_REMATCH[4]:-0} ))
+    if (( left < $1 )); then
+        echo "only $left s of the booking left and this needs $1 s, so it isn't starting" >&2; exit 1
+    fi
+    booking_end=$(( $(date +%s) + left ))
 }
 release_lock() { [[ "${FRAME_HELD:-0}" == 1 ]] || "$lock" release "$me"; }
 
 claim() {
-    if [[ "${FRAME_HELD:-0}" == 1 ]]; then held; return; fi
+    if [[ "${FRAME_HELD:-0}" == 1 ]]; then held "$3"; return; fi
+    booking_end=$(( $(date +%s) + $1 * 60 ))
     local result
     if ! result=$("$lock" claim "$me" "Ricochet VR Frame port: $2" "$1"); then
         printf '%s\n' "$result" >&2; exit 1
@@ -78,33 +96,88 @@ stop_own() {
     fi
 }
 
+# Name and icon of an entry, the way Steam's own Properties dialog sets them
+steam_js() { ssh -o ConnectTimeout=10 "$host" "python3 - $(printf %q "$1")" < "$here/steam_js.py"; }
+
 check_copy() {
     remote "cd '$1' && sha256sum -c --quiet SHA256SUMS && echo 'installed copy: ok'"
 }
 
 case "${1:-}" in
 install)
-    package="${2:?package folder}"
+    kind "${2:-}"
+    package="${3:?package folder}"
     [[ -x "$package/ricochetvr" ]] || { echo "not a package: $package" >&2; exit 2; }
     (cd "$package" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
-    claim 15 "install $title"
+    claim 15 "install $title" 90
     trap 'release_lock' EXIT INT TERM
     guard
     remote "mkdir -p '$dir'"
-    rsync -az --delete "$package/" "$host:$dir/"
+    rsync -az --delete --exclude /data-name --exclude /art "$package/" "$host:$dir/"
+    [[ "$2" == library ]] || remote "printf '%s\n' '$title' > '$dir/data-name'"
     check_copy "$dir"
     # Steam starts native devkit titles on the SteamOS host. Registering again updates the settings.
     parms=$(printf '{"gameid":"%s","directory":"%s","force_appid":"","argv":["launch.sh"],"env":{},"settings":{"steam_play":"0","compat_tool":"SteamLinuxRuntime_4-arm64"},"lepton_args":""}' "$title" "$dir")
     remote "cd ~/devkit-utils && python3 steam-client-create-shortcut --parms '$parms'"
     sleep 3
     read -r id gameid < <(appid)
-    remote "$vrcmd --set-settings-float steam.app.$id.preferredRefreshRate 120"
+    if [[ "$2" == library ]]; then
+        # The title's id can't have spaces, so the name you see is set afterwards
+        steam_js "SteamClient.Apps.SetShortcutName($id, \"Ricochet VR\")"
+        if [[ -n "${FRAME_ART:-}" ]]; then
+            rsync -a "$FRAME_ART/" "$host:$dir/art/"
+            remote_script "$dir/art" "$id" <<'EOS'
+set -eu
+for config in ~/.local/share/Steam/userdata/[1-9]*/config; do
+    mkdir -p "$config/grid"
+    cp "$1/header.jpg" "$config/grid/$2.jpg"; cp "$1/capsule.jpg" "$config/grid/$2p.jpg"; cp "$1/hero.jpg" "$config/grid/$2_hero.jpg"
+done
+EOS
+            steam_js "SteamClient.Apps.SetShortcutIcon($id, \"$dir/art/icon.png\")"
+        fi
+    fi
+    remote "$vrcmd --set-settings-float steam.app.$id.preferredRefreshRate $refresh"
     echo "app id $id: refresh $(remote "$vrcmd --settings-float steam.app.$id.preferredRefreshRate" || true)"
     ;;
+remove)
+    # Only the test title, by its exact name. steamos-delete would sync every devkit title on the Frame.
+    [[ "${2:-}" == test ]] || { echo "only the test title goes this way" >&2; exit 2; }
+    kind test
+    claim 5 "remove $title" 60
+    trap 'release_lock' EXIT INT TERM
+    guard
+    read -r id gameid < <(appid)
+    echo "removing $title, app id $id"
+    remote_script "$title" <<'EOS'
+set -eu
+title=$1
+test "$title" = RicochetVRTest
+cd ~/devkit-game
+test -d "$title"
+ls -ld "./$title" "./$title"-*.json ~/.local/share/"$title" 2>/dev/null || true
+cd ~/devkit-utils
+python3 - "$title" <<'PY'
+import os, sys, tempfile
+from urllib.parse import quote_plus
+import devkit_utils
+devkit_utils.validate_steam_client()
+with tempfile.TemporaryDirectory(prefix="delete-shortcut") as folder:
+    answer = os.path.join(folder, "shortcut-deleted")
+    devkit_utils.execute_steam_client_command(f"delete-shortcut?response={quote_plus(answer)}&gameid={sys.argv[1]}")
+    with devkit_utils.wait_on_file_response(answer) as text:
+        print("Steam:", text.strip())
+PY
+rm -rf -- ~/devkit-game/RicochetVRTest ~/.local/share/RicochetVRTest
+rm -f -- ~/devkit-game/RicochetVRTest-argv.json ~/devkit-game/RicochetVRTest-settings.json ~/devkit-game/RicochetVRTest-env.json
+echo "removed $title"
+EOS
+    ;;
 run)
+    kind "${FRAME_ENTRY:-test}"
     seconds="${2:?seconds}" args="${3:-}" hooks="${4:-}" out="${5:?output folder}" commands="${6:-}"
     mkdir -p "$out"
-    claim $(( seconds / 60 + 6 )) "muted test run"
+    # Starting, stopping, the pictures and the log take up to 100 s more than the run
+    claim $(( seconds / 60 + 6 )) "muted test run" $(( seconds + 130 ))
     audio=""
     cleanup() {
         stop_own || true
@@ -125,12 +198,17 @@ EOS
     trap cleanup EXIT INT TERM
     guard
     read -r id gameid < <(appid)
-    # Record both sinks (the default and the speaker EQ sink mute independently), then mute
+    # Record both sinks (the default and the speaker EQ sink mute independently), then mute. A mute at the start is
+    # another port's test that hasn't put it back yet, so give it 45 s, and always end unmuted.
     audio=$(remote_script <<'EOS'
 set -eu
+for i in $(seq 45); do
+    { pactl get-sink-mute @DEFAULT_SINK@; pactl get-sink-mute frame-speaker-eq-sink; } 2>/dev/null | grep -q yes || break
+    sleep 1
+done
 for s in "$(pactl get-default-sink)" frame-speaker-eq-sink; do
     pactl list short sinks | awk '{print $2}' | grep -qx "$s" || continue
-    m=$(pactl get-sink-mute "$s" | awk '{print ($2 == "yes") ? 1 : 0}')
+    m=0
     v=$(pactl get-sink-volume "$s" | head -n 1 | grep -o '[0-9]*%' | head -n 1)
     printf '%s %s %s ' "$s" "$m" "$v"
 done
@@ -163,6 +241,7 @@ EOS
     while (( $(date +%s) - start < seconds )); do
         sleep 2
         if [[ -z "$(remote "pgrep -x ricochetvr || true")" ]]; then echo "the game exited after $(( $(date +%s) - start )) s"; break; fi
+        if (( $(date +%s) > booking_end - 60 )); then echo "the booking is ending: stopping" >&2; break; fi
         # Yield: another app starting means someone wants the headset
         if remote "ps -eo comm=,args= | awk '(\$1 == \"reaper\" && / SteamLaunch /) && !/$title/ {f=1} END {exit !f}'"; then
             echo "another app started: stopping ours" >&2; break
