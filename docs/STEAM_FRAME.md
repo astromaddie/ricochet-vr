@@ -57,7 +57,13 @@ The right hand holds the next disc and the left hand has the rest. Power-ups flo
 
 Turning is smooth or snap, and `vr_vignette 1` darkens the edges while you fly off a jump pad. It's off by default. The game's camera shake and view punch don't run in VR.
 
-Text, kill notices and the scoreboard are drawn in a window straight ahead. `vr_hud_size` is how much of the picture it fills (0.5) and `vr_hud_distance` how far away it sits (3 m).
+Text, kill notices and the scoreboard are drawn in a window straight ahead. `vr_hud_size` is how much of the picture it fills (0.35, a bit over 50 degrees across) and `vr_hud_distance` how far away it sits (2 m). Both are in Options, VR.
+
+## Picture
+
+The VR page in Options has the picture settings. `vr_eye_size` is the pixels across each eye (2160), `vr_refreshrate` the refresh rate in Hz (120) and `vr_msaa` the 4x antialiasing (on). They all change while you play.
+
+The game window stays hidden, so the engine no longer sets its swap interval. On Zink that rebuilt the window's swapchain twice on every map change.
 
 ## Matches
 
@@ -93,7 +99,9 @@ The browser asks before it joins a server that runs VAC. This isn't Valve's prog
 
 ## Install and test
 
-`native/frame.sh install PACKAGE` installs a devkit title called RicochetVRTest and asks SteamVR for 120 Hz. `native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT "COMMANDS"` starts it through Steam with both speaker sinks muted, stops it, copies the log and any pictures to `OUT` and puts the audio back.
+`native/frame.sh install library PACKAGE` adds Ricochet VR to the library through the running Steam client, so Steam doesn't restart. `install user` makes an ordinary shortcut instead, which does need a restart. `native/make_art.py` makes its icon and pictures from Steam's own art for the game, and `FRAME_ART` points at the folder it wrote. Both kinds of install ask SteamVR for 120 Hz.
+
+`native/frame.sh install test PACKAGE` installs a devkit title called RicochetVRTest with its own settings in `~/.local/share/RicochetVRTest`, and `native/frame.sh remove test` takes it out again. `native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT "COMMANDS"` starts it through Steam with both speaker sinks muted, stops it, copies the log and any pictures to `OUT` and unmutes the speakers. It won't start a run that the booking has no time for.
 
 ```sh
 native/frame.sh run 45 "+maxplayers 8 +bot_quota 3 +map rc_deathmatch" "render,timing" out "300:dump a|600:+attack|603:-attack"

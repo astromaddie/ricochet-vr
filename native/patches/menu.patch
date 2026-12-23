@@ -18,6 +18,19 @@ index 383a7de..c399cbf 100644
  }
  
  bool CMenuBackgroundBitmap::LoadBackgroundImage( bool gamedirOnly )
+diff --git a/3rdparty/mainui_cpp/menus/Configuration.cpp b/3rdparty/mainui_cpp/menus/Configuration.cpp
+index f1890bd..d6c0b23 100644
+--- a/3rdparty/mainui_cpp/menus/Configuration.cpp
++++ b/3rdparty/mainui_cpp/menus/Configuration.cpp
+@@ -57,7 +57,7 @@ void CMenuOptions::_Init( void )
+ 	AddItem( banner );
+ 	AddButton( L( "GameUI_Audio" ), L( "Change sound volume and quality." ),
+ 		PC_AUDIO, UI_Audio_Menu, QMF_NOTIFY );
+-	AddButton( L( "GameUI_Video" ), L( "Change screen size, video mode, gamme and glare reduction." ),
++	AddButton( L( "GameUI_Video" ), L( "Change brightness and texture settings." ),
+ 		PC_VIDEO, UI_VidOptions_Menu, QMF_NOTIFY );
+ 	AddButton( L( "VR" ), L( "Change VR specific settings." ), PC_VR, UI_VR_Menu, QMF_NOTIFY );
+ 	if( !ui_menu_style->value ) {
 diff --git a/3rdparty/mainui_cpp/menus/Main.cpp b/3rdparty/mainui_cpp/menus/Main.cpp
 index 07e5246..b54662f 100644
 --- a/3rdparty/mainui_cpp/menus/Main.cpp
@@ -204,20 +217,120 @@ index b6090d9..0eff936 100644
  	password.bAllowColorstrings = false;
  	password.bNumbersOnly = false;
 diff --git a/3rdparty/mainui_cpp/menus/VR.cpp b/3rdparty/mainui_cpp/menus/VR.cpp
-index c03e88a..491a415 100644
+index c03e88a..fa3279b 100644
 --- a/3rdparty/mainui_cpp/menus/VR.cpp
 +++ b/3rdparty/mainui_cpp/menus/VR.cpp
-@@ -87,8 +87,8 @@ void CMenuVR::_Init( void )
+@@ -40,9 +40,11 @@ private:
+ 	void GetConfig();
+ 	void SaveAndPopMenu() override;
+ 
+-	CMenuSpinControl supersampling;
++	CMenuSpinControl eyesize;
++	CMenuSpinControl refreshrate;
++	CMenuSpinControl huddistance;
++	CMenuSpinControl hudsize;
+ 	CMenuCheckBox msaa;
+-	CMenuCheckBox refreshrate;
+ 	CMenuCheckBox tracking;
+ 	CMenuCheckBox vignette;
+ };
+@@ -54,9 +56,11 @@ CMenuVR::GetConfig
+ */
+ void CMenuVR::GetConfig( void )
+ {
+-	supersampling.LinkCvar( "vr_supersampling", CMenuEditable::CVAR_VALUE );
++	eyesize.LinkCvar( "vr_eye_size", CMenuEditable::CVAR_VALUE );
++	huddistance.LinkCvar( "vr_hud_distance", CMenuEditable::CVAR_VALUE );
++	hudsize.LinkCvar( "vr_hud_size", CMenuEditable::CVAR_VALUE );
+ 	msaa.LinkCvar( "vr_msaa" );
+-	refreshrate.LinkCvar( "vr_refreshrate" );
++	refreshrate.LinkCvar( "vr_refreshrate", CMenuEditable::CVAR_VALUE );
+ 	tracking.LinkCvar( "vr_6dof" );
+ 	vignette.LinkCvar( "vr_vignette" );
+ }
+@@ -68,7 +72,9 @@ CMenuVR::SetConfig
+ */
+ void CMenuVR::SaveAndPopMenu()
+ {
+-	supersampling.WriteCvar();
++	eyesize.WriteCvar();
++	huddistance.WriteCvar();
++	hudsize.WriteCvar();
+ 	msaa.WriteCvar();
+ 	refreshrate.WriteCvar();
+ 	tracking.WriteCvar();
+@@ -86,36 +92,55 @@ void CMenuVR::_Init( void )
+ {
  	banner.SetPicture(ART_BANNER);
  
- 	supersampling.szName = L( "Supersampling" );
+-	supersampling.szName = L( "Supersampling" );
 -	supersampling.Setup( 0.9f, 1.3f, 0.1f );
 -	supersampling.SetDisplayPrecision(1);
-+	supersampling.Setup( 1.0f, 1.5f, 0.05f ); // 1 is 1728 pixels an eye, 1.25 is 2160
-+	supersampling.SetDisplayPrecision(2);
- 	supersampling.onChanged = CMenuEditable::WriteCvarCb;
- 	supersampling.font = QM_SMALLFONT;
- 	supersampling.SetRect( 320, 280, 300, 32 );
+-	supersampling.onChanged = CMenuEditable::WriteCvarCb;
+-	supersampling.font = QM_SMALLFONT;
+-	supersampling.SetRect( 320, 280, 300, 32 );
++	eyesize.szName = L( "Pixels across each eye" );
++	eyesize.Setup( 1728, 2592, 216 ); // SteamVR recommends 1728 for this headset
++	eyesize.SetDisplayPrecision( 0 );
++	eyesize.onChanged = CMenuEditable::WriteCvarCb;
++	eyesize.font = QM_SMALLFONT;
++	eyesize.SetRect( 340, 280, 300, 32 );
+ 
+-	msaa.szName = L( "Multi-sample antialiasing" );
+-	msaa.onChanged = CMenuEditable::WriteCvarCb;
+-	msaa.SetCoord( 320, 330 );
+-
+-	refreshrate.szName = L( "90hz refresh rate" );
++	refreshrate.szName = L( "Refresh rate (Hz)" );
++	refreshrate.Setup( 90, 120, 30 );
++	refreshrate.SetDisplayPrecision( 0 );
+ 	refreshrate.onChanged = CMenuEditable::WriteCvarCb;
+-	refreshrate.SetCoord( 320, 380 );
++	refreshrate.font = QM_SMALLFONT;
++	refreshrate.SetRect( 340, 370, 300, 32 );
++
++	huddistance.szName = L( "Text distance (metres)" );
++	huddistance.Setup( 1, 4, 0.25f );
++	huddistance.SetDisplayPrecision( 2 );
++	huddistance.onChanged = CMenuEditable::WriteCvarCb;
++	huddistance.font = QM_SMALLFONT;
++	huddistance.SetRect( 690, 280, 300, 32 );
++
++	hudsize.szName = L( "Text size" );
++	hudsize.Setup( 0.2f, 0.6f, 0.05f );
++	hudsize.SetDisplayPrecision( 2 );
++	hudsize.onChanged = CMenuEditable::WriteCvarCb;
++	hudsize.font = QM_SMALLFONT;
++	hudsize.SetRect( 690, 370, 300, 32 );
++
++	msaa.szName = L( "4x antialiasing" );
++	msaa.onChanged = CMenuEditable::WriteCvarCb;
++	msaa.SetCoord( 340, 430 );
+ 
+ 	tracking.szName = L( "6DoF world tracking" );
+ 	tracking.onChanged = CMenuEditable::WriteCvarCb;
+-	tracking.SetCoord( 320, 430 );
++	tracking.SetCoord( 340, 480 );
+ 
+ 	vignette.szName = L( "Comfort vignette" );
+ 	vignette.onChanged = CMenuEditable::WriteCvarCb;
+-	vignette.SetCoord( 320, 480 );
++	vignette.SetCoord( 340, 530 );
+ 
+ 	AddItem( banner );
+ 	AddButton( L( "Controls" ), "",PC_CONTROLS, UI_VR_Controls, QMF_NOTIFY );
+ 	AddButton( L( "Advanced Controls" ), "",PC_ADV_CONTROLS, UI_VR_AdvControls, QMF_NOTIFY );
+ 	AddButton( L( "Done" ), nullptr, PC_DONE, VoidCb( &CMenuVR::SaveAndPopMenu ));
+-	AddItem( msaa );
+-	AddItem( supersampling );
++	AddItem( eyesize );
+ 	AddItem( refreshrate );
++	AddItem( msaa );
++	AddItem( huddistance );
++	AddItem( hudsize );
+ 	AddItem( tracking );
+ 	AddItem( vignette );
+ }
 diff --git a/3rdparty/mainui_cpp/menus/VRAdvancedControls.cpp b/3rdparty/mainui_cpp/menus/VRAdvancedControls.cpp
 index 483294b..0686497 100644
 --- a/3rdparty/mainui_cpp/menus/VRAdvancedControls.cpp
@@ -279,7 +392,7 @@ index 65a3683..cd9bfc4 100644
  
  class CVRAdvancedControlsAlt : public CMenuFramework
 diff --git a/3rdparty/mainui_cpp/menus/VRControls.cpp b/3rdparty/mainui_cpp/menus/VRControls.cpp
-index bd4f139..073bab6 100644
+index bd4f139..5c0ed0e 100644
 --- a/3rdparty/mainui_cpp/menus/VRControls.cpp
 +++ b/3rdparty/mainui_cpp/menus/VRControls.cpp
 @@ -45,8 +45,8 @@ private:
@@ -315,6 +428,15 @@ index bd4f139..073bab6 100644
  	haptics.WriteCvar();
  
  	CMenuFramework::SaveAndPopMenu();
+@@ -117,7 +117,7 @@ void CMenuVRControls::_Init( void )
+ 	turnangle.font = QM_SMALLFONT;
+ 	turnangle.SetRect( 320, 510, 300, 32 );
+ 
+-	static const char *walkdirStr[] = {L( "Controller" ), L( "HMD" )};
++	static const char *walkdirStr[] = {L( "Controller" ), L( "Headset" )};
+ 	static CStringArrayModel model( walkdirStr, V_ARRAYSIZE( walkdirStr ));
+ 	walkdir.szName = L( "Walk in direction of" );
+ 	walkdir.Setup( &model );
 @@ -125,21 +125,17 @@ void CMenuVRControls::_Init( void )
  	walkdir.font = QM_SMALLFONT;
  	walkdir.SetRect( 680, 280, 300, 32 );
@@ -359,3 +481,34 @@ index bd4f139..073bab6 100644
  }
  
  void CMenuVRControls::_VidInit( )
+diff --git a/3rdparty/mainui_cpp/menus/VideoOptions.cpp b/3rdparty/mainui_cpp/menus/VideoOptions.cpp
+index ade17de..ca13a4c 100644
+--- a/3rdparty/mainui_cpp/menus/VideoOptions.cpp
++++ b/3rdparty/mainui_cpp/menus/VideoOptions.cpp
+@@ -105,7 +105,7 @@ void CMenuVidOptions::SaveAndPopMenu( void )
+ 	swwater.WriteCvar();
+ 	overbright.WriteCvar();
+ 	filtering.WriteCvar();
+-	hudscale.WriteCvar();
++	// hudscale.WriteCvar(); // VR sets it
+ 	// gamma and brightness is already written
+ 
+ 	CMenuFramework::SaveAndPopMenu();
+@@ -276,7 +276,7 @@ void CMenuVidOptions::_Init( void )
+ 	AddItem( swwater );
+ 	AddItem( overbright );
+ 	AddItem( filtering );
+-	AddItem( hudscale );
++	// AddItem( hudscale ); // VR sets it
+ 	AddItem( testImage );
+ 
+ #if LEGACY_VIEWSIZE
+@@ -291,7 +291,7 @@ void CMenuVidOptions::_Init( void )
+ 	vbo.LinkCvar( "gl_vbo" );
+ 	overbright.LinkCvar( "gl_overbright" );
+ 	// skip filtering.LinkCvar, different names in ref_gl and ref_soft
+-	hudscale.LinkCvar( "hud_scale" );
++	// hudscale.LinkCvar( "hud_scale" ); // VR sets it
+ }
+ 
+ void CMenuVidOptions::_VidInit()

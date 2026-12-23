@@ -3,6 +3,8 @@
 #
 #   native/frame.sh install library PACKAGE   the library entry "Ricochet VR", added through the running client
 #   native/frame.sh install test PACKAGE      the devkit title RicochetVRTest, with a data folder of its own
+#   native/frame.sh install user PACKAGE      an ordinary shortcut that takes the library entry's place. A new one
+#                                             RESTARTS STEAM, so it only goes ahead with FRAME_RESTART_STEAM=1
 #   native/frame.sh remove test               take the test title and its data out again
 #   native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT ["COMMANDS"]
 #                                          a short muted run of the test title: ARGS go to the engine (e.g.
@@ -29,7 +31,8 @@ kind() {
         # The test title has its own data folder, so it never touches the real settings
         test) title=RicochetVRTest ;;
         library) title=RicochetVR ;;
-        *) echo "say test or library" >&2; exit 2 ;;
+        user) title="Ricochet VR" folder=Games/RicochetVR dir=/home/steamos/Games/RicochetVR data=.local/share/RicochetVR; return ;;
+        *) echo "say test, library or user" >&2; exit 2 ;;
     esac
     folder="devkit-game/$title" dir="/home/steamos/devkit-game/$title" data=".local/share/$title"
 }
@@ -112,10 +115,23 @@ install)
     claim 15 "install $title" 90
     trap 'release_lock' EXIT INT TERM
     guard
+    if [[ "$2" == user && "${FRAME_RESTART_STEAM:-0}" != 1 ]]; then
+        echo "a new ordinary shortcut restarts Steam: set FRAME_RESTART_STEAM=1 once that's agreed" >&2; exit 1
+    fi
     remote "mkdir -p '$dir'"
     rsync -az --delete --exclude /data-name --exclude /art "$package/" "$host:$dir/"
-    [[ "$2" == library ]] || remote "printf '%s\n' '$title' > '$dir/data-name'"
+    [[ "$2" != test ]] || remote "printf '%s\n' '$title' > '$dir/data-name'"
     check_copy "$dir"
+    if [[ "$2" == user ]]; then
+        rsync -a "$here/steam_shortcut.py" "$host:$dir/steam_shortcut.py"
+        art=""
+        if [[ -n "${FRAME_ART:-}" ]]; then
+            rsync -a "$FRAME_ART/" "$host:$dir/art/"
+            art="--icon '$dir/art/icon.png' --art '$dir/art'"
+        fi
+        remote "python3 '$dir/steam_shortcut.py' add '$title' '$dir/launch.sh' '$dir' --vr --compat SteamLinuxRuntime_4-arm64 --replace-devkit RicochetVR $art --refresh $refresh --eye 2160"
+        exit
+    fi
     # Steam starts native devkit titles on the SteamOS host. Registering again updates the settings.
     parms=$(printf '{"gameid":"%s","directory":"%s","force_appid":"","argv":["launch.sh"],"env":{},"settings":{"steam_play":"0","compat_tool":"SteamLinuxRuntime_4-arm64"},"lepton_args":""}' "$title" "$dir")
     remote "cd ~/devkit-utils && python3 steam-client-create-shortcut --parms '$parms'"
@@ -243,7 +259,7 @@ EOS
         if [[ -z "$(remote "pgrep -x ricochetvr || true")" ]]; then echo "the game exited after $(( $(date +%s) - start )) s"; break; fi
         if (( $(date +%s) > booking_end - 60 )); then echo "the booking is ending: stopping" >&2; break; fi
         # Yield: another app starting means someone wants the headset
-        if remote "ps -eo comm=,args= | awk '(\$1 == \"reaper\" && / SteamLaunch /) && !/$title/ {f=1} END {exit !f}'"; then
+        if remote "ps -eo comm=,args= | awk '(\$1 == \"reaper\" && / SteamLaunch /) && !/RicochetVR/ {f=1} END {exit !f}'"; then
             echo "another app started: stopping ours" >&2; break
         fi
         # SteamVR's counters over a stationary window, from 25 s to 35 s after launch
