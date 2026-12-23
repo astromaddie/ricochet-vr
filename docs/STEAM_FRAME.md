@@ -61,7 +61,11 @@ Text, kill notices and the scoreboard are drawn in a window straight ahead. `vr_
 
 ## Picture
 
-The VR page in Options has the picture settings. `vr_eye_size` is the pixels across each eye (2160), `vr_refreshrate` the refresh rate in Hz (120) and `vr_msaa` the 4x antialiasing (on). They all change while you play.
+The VR page in Options has the size of the eye pictures (`vr_eye_size`, 2160 pixels across) and the text settings. A new eye size waits for the next start, because SteamVR returned an error for a frame when it changed during play.
+
+The refresh rate isn't in the game's menu. SteamVR only offers a game the rate that's set for it, so change it in SteamVR's settings for Ricochet VR. The install sets 120 Hz.
+
+4x antialiasing (`vr_msaa 1`) is off and isn't in the menu. On the Frame it crashes in `rc_devil` as soon as the level starts, in the part of Zink that makes a special version of a shader. `rc_arena` runs with it.
 
 The game window stays hidden, so the engine no longer sets its swap interval. On Zink that rebuilt the window's swapchain twice on every map change.
 

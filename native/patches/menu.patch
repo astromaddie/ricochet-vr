@@ -217,49 +217,49 @@ index b6090d9..0eff936 100644
  	password.bAllowColorstrings = false;
  	password.bNumbersOnly = false;
 diff --git a/3rdparty/mainui_cpp/menus/VR.cpp b/3rdparty/mainui_cpp/menus/VR.cpp
-index c03e88a..fa3279b 100644
+index c03e88a..ae13a1a 100644
 --- a/3rdparty/mainui_cpp/menus/VR.cpp
 +++ b/3rdparty/mainui_cpp/menus/VR.cpp
-@@ -40,9 +40,11 @@ private:
+@@ -40,9 +40,9 @@ private:
  	void GetConfig();
  	void SaveAndPopMenu() override;
  
 -	CMenuSpinControl supersampling;
+-	CMenuCheckBox msaa;
+-	CMenuCheckBox refreshrate;
 +	CMenuSpinControl eyesize;
-+	CMenuSpinControl refreshrate;
 +	CMenuSpinControl huddistance;
 +	CMenuSpinControl hudsize;
- 	CMenuCheckBox msaa;
--	CMenuCheckBox refreshrate;
  	CMenuCheckBox tracking;
  	CMenuCheckBox vignette;
  };
-@@ -54,9 +56,11 @@ CMenuVR::GetConfig
+@@ -54,9 +54,9 @@ CMenuVR::GetConfig
  */
  void CMenuVR::GetConfig( void )
  {
 -	supersampling.LinkCvar( "vr_supersampling", CMenuEditable::CVAR_VALUE );
+-	msaa.LinkCvar( "vr_msaa" );
+-	refreshrate.LinkCvar( "vr_refreshrate" );
 +	eyesize.LinkCvar( "vr_eye_size", CMenuEditable::CVAR_VALUE );
 +	huddistance.LinkCvar( "vr_hud_distance", CMenuEditable::CVAR_VALUE );
 +	hudsize.LinkCvar( "vr_hud_size", CMenuEditable::CVAR_VALUE );
- 	msaa.LinkCvar( "vr_msaa" );
--	refreshrate.LinkCvar( "vr_refreshrate" );
-+	refreshrate.LinkCvar( "vr_refreshrate", CMenuEditable::CVAR_VALUE );
  	tracking.LinkCvar( "vr_6dof" );
  	vignette.LinkCvar( "vr_vignette" );
  }
-@@ -68,7 +72,9 @@ CMenuVR::SetConfig
+@@ -68,9 +68,9 @@ CMenuVR::SetConfig
  */
  void CMenuVR::SaveAndPopMenu()
  {
 -	supersampling.WriteCvar();
+-	msaa.WriteCvar();
+-	refreshrate.WriteCvar();
 +	eyesize.WriteCvar();
 +	huddistance.WriteCvar();
 +	hudsize.WriteCvar();
- 	msaa.WriteCvar();
- 	refreshrate.WriteCvar();
  	tracking.WriteCvar();
-@@ -86,36 +92,55 @@ void CMenuVR::_Init( void )
+ 	vignette.WriteCvar();
+ 
+@@ -86,36 +86,42 @@ void CMenuVR::_Init( void )
  {
  	banner.SetPicture(ART_BANNER);
  
@@ -269,25 +269,20 @@ index c03e88a..fa3279b 100644
 -	supersampling.onChanged = CMenuEditable::WriteCvarCb;
 -	supersampling.font = QM_SMALLFONT;
 -	supersampling.SetRect( 320, 280, 300, 32 );
-+	eyesize.szName = L( "Pixels across each eye" );
-+	eyesize.Setup( 1728, 2592, 216 ); // SteamVR recommends 1728 for this headset
-+	eyesize.SetDisplayPrecision( 0 );
-+	eyesize.onChanged = CMenuEditable::WriteCvarCb;
-+	eyesize.font = QM_SMALLFONT;
-+	eyesize.SetRect( 340, 280, 300, 32 );
- 
+-
 -	msaa.szName = L( "Multi-sample antialiasing" );
 -	msaa.onChanged = CMenuEditable::WriteCvarCb;
 -	msaa.SetCoord( 320, 330 );
 -
 -	refreshrate.szName = L( "90hz refresh rate" );
-+	refreshrate.szName = L( "Refresh rate (Hz)" );
-+	refreshrate.Setup( 90, 120, 30 );
-+	refreshrate.SetDisplayPrecision( 0 );
- 	refreshrate.onChanged = CMenuEditable::WriteCvarCb;
+-	refreshrate.onChanged = CMenuEditable::WriteCvarCb;
 -	refreshrate.SetCoord( 320, 380 );
-+	refreshrate.font = QM_SMALLFONT;
-+	refreshrate.SetRect( 340, 370, 300, 32 );
++	eyesize.szName = L( "Eye pixels (next start)" );
++	eyesize.Setup( 1728, 2592, 216 ); // SteamVR recommends 1728 for this headset
++	eyesize.SetDisplayPrecision( 0 );
++	eyesize.onChanged = CMenuEditable::WriteCvarCb;
++	eyesize.font = QM_SMALLFONT;
++	eyesize.SetRect( 340, 280, 300, 32 );
 +
 +	huddistance.szName = L( "Text distance (metres)" );
 +	huddistance.Setup( 1, 4, 0.25f );
@@ -302,20 +297,16 @@ index c03e88a..fa3279b 100644
 +	hudsize.onChanged = CMenuEditable::WriteCvarCb;
 +	hudsize.font = QM_SMALLFONT;
 +	hudsize.SetRect( 690, 370, 300, 32 );
-+
-+	msaa.szName = L( "4x antialiasing" );
-+	msaa.onChanged = CMenuEditable::WriteCvarCb;
-+	msaa.SetCoord( 340, 430 );
  
  	tracking.szName = L( "6DoF world tracking" );
  	tracking.onChanged = CMenuEditable::WriteCvarCb;
 -	tracking.SetCoord( 320, 430 );
-+	tracking.SetCoord( 340, 480 );
++	tracking.SetCoord( 340, 340 );
  
  	vignette.szName = L( "Comfort vignette" );
  	vignette.onChanged = CMenuEditable::WriteCvarCb;
 -	vignette.SetCoord( 320, 480 );
-+	vignette.SetCoord( 340, 530 );
++	vignette.SetCoord( 340, 390 );
  
  	AddItem( banner );
  	AddButton( L( "Controls" ), "",PC_CONTROLS, UI_VR_Controls, QMF_NOTIFY );
@@ -323,9 +314,8 @@ index c03e88a..fa3279b 100644
  	AddButton( L( "Done" ), nullptr, PC_DONE, VoidCb( &CMenuVR::SaveAndPopMenu ));
 -	AddItem( msaa );
 -	AddItem( supersampling );
+-	AddItem( refreshrate );
 +	AddItem( eyesize );
- 	AddItem( refreshrate );
-+	AddItem( msaa );
 +	AddItem( huddistance );
 +	AddItem( hudsize );
  	AddItem( tracking );
