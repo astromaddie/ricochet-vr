@@ -1,6 +1,6 @@
 # Ricochet VR for Steam Frame
 
-Valve's disc game from 2000 as a native Linux ARM64 game for the Steam Frame, with tracked hands, bots and online play between copies of this port.
+Valve's disc game from 2000 as a native Linux ARM64 game for the Steam Frame, with tracked hands, bots and online play.
 
 You need Ricochet (Steam app 60) or a copy of its files. No game data is in this repo.
 

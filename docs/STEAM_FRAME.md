@@ -73,11 +73,23 @@ I also fixed a line in Valve's code that set the game clock to 1 second when a s
 
 Two copies of this port can play together over a network. One starts a match and the other joins it from the server list or with `connect ADDRESS:PORT`. The default port is 27015. Two copies on one PC need different ports, so start the host with `-port 27020`.
 
-An ordinary Half-Life server checks each player with Steam. This build has no Steam sign-in, so it sends an empty ticket and a server that checks turns it down. The engine I started from can make up tickets from old cracked clients, and I took that out.
+An ordinary Half-Life server checks each player with Steam. The launcher starts a small helper, `steam-helper`, that asks the Steam client already running on the headset for a ticket when you join one. It stops with the game. [steam-helper/README.md](../steam-helper/README.md) has the details and how to add it to another port. The ticket only comes from Steam. The engine I started from can make up tickets from old cracked clients, and I took that out.
 
-Real sign-in looks possible. Steamworks has had a `linuxarm64` library since 1.63, and its header still has `InitiateGameConnection_DEPRECATED`, the call Half-Life servers need, marked for removal. Xash3D FWGS now has a separate program, [steam-broker](https://github.com/FWGS/steam-broker), that asks the running Steam client for a ticket with it. That code is newer than the engine commit I use. It knows games by folder name and falls back to Half-Life's app number, so Ricochet might need adding.
+The engine's side of it is `cl_steam.c` in `engine.patch`. It's based on Xash3D FWGS's own, by Alibek Omarov and SNMetamorph.
 
-The engine gets its public server list from `http://xash.su/server-list/v1/servers/ricochet`. On 2026-12-23 that address had nothing on it, while the ones for Half-Life and Counter-Strike did. Steam's old lists, `hl1master` and `hl2master.steampowered.com`, no longer resolve.
+So far I've only run all this against a stand-in for Steam's library, not with a real ticket.
+
+When joining fails, the menu says why: Steam isn't running or is offline, the account doesn't own Ricochet, the server is full or wants a password, or whatever the server said.
+
+The server browser gets ordinary servers from Steam through the helper, with Steam's own ping, and Xash servers from `http://xash.su/server-list/v1/servers/ricochet`. On 2026-12-23 that second list was empty.
+
+I've played arena rounds between two copies of this port on Valve's own dedicated server with Valve's own Ricochet library. Discs, hits, falls, the score and the round changes matched the server's log. Nothing in the client needs the changes in this repo's server library.
+
+Other players see a normal player with "[Xash3D]" in front of the name. The engine adds that when it joins an original server, and I left it because it's honest. Your body turns with your right hand rather than your head, since that's the direction you throw.
+
+### Valve Anti-Cheat
+
+The browser asks before it joins a server that runs VAC. This isn't Valve's program, and a VAC ban is permanent and covers every GoldSrc game on the account. I haven't found a report of Xash3D getting anyone VAC banned, and I haven't found Valve saying it's fine either. Some servers also run plugins that throw Xash3D players out as fake clients. That's the server's own doing and not a VAC ban.
 
 ## Install and test
 

@@ -194,7 +194,10 @@ def main(args):
     print(f"[launch] TU_DEBUG={os.environ['TU_DEBUG']}, ZINK_DEBUG={os.environ['ZINK_DEBUG']}", flush=True)
     os.chdir(data)
     binary = str(here / "ricochetvr")
-    os.execv(binary, [binary, "-console", "-log", *args])
+    # Signs in to servers and lists them through the Steam client that's already running
+    sys.path.insert(0, str(here / "steam-helper"))
+    from steam_helper import start
+    os.execv(binary, [binary, "-console", "-log", *start(60, "ricochet"), *args])
 
 
 if __name__ == "__main__":

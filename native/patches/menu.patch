@@ -112,6 +112,97 @@ index ff720b7..61be568 100644
  	AddButton( L( "GameUI_GameMenu_Customize" ), L( "Choose your player name, and select visual options for your character" ), PC_CUSTOMIZE, UI_PlayerSetup_Menu, QMF_NOTIFY );
  	//AddButton( L( "Controls" ), L( "Change keyboard, mouse, touch and joystick settings." ), PC_CONTROLS, UI_Controls_Menu, QMF_NOTIFY );
  	AddButton( L( "Done" ), L( "Go back to the Main Menu." ), PC_DONE, VoidCb( &CMenuMultiplayer::Hide ), QMF_NOTIFY );
+diff --git a/3rdparty/mainui_cpp/menus/ServerBrowser.cpp b/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
+index b6090d9..0eff936 100644
+--- a/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
++++ b/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
+@@ -68,6 +68,7 @@ struct server_t
+ 	bool havePassword;
+ 	bool isLegacy;
+ 	bool isGoldSrc;
++	bool isSecure; // runs Valve Anti-Cheat
+ 	bool pending_info;
+ 
+ 	server_t( netadr_t adr, const char *info, bool is_favorite, bool pending_info = false );
+@@ -412,6 +413,7 @@ public:
+ 	CMenuGameListModel gameListModel;
+ 	CMenuCheckBox showip;
+ 
++	CMenuYesNoMessageBox secureBox;
+ 	CMenuYesNoMessageBox askPassword;
+ 	CMenuField password;
+ 
+@@ -433,6 +435,7 @@ private:
+ 
+ static server_t staticServerSelect( netadr_t(), "", false );
+ static bool staticWaitingPassword = false;
++static bool staticSecureAgreed = false;
+ 
+ ADD_MENU3( menu_internetgames, CMenuServerBrowser, UI_InternetGames_Menu );
+ ADD_MENU4( menu_langame, NULL, UI_LanGame_Menu, NULL );
+@@ -488,6 +491,7 @@ void server_t::UpdateData( void )
+ 	snprintf( clientsstr, sizeof( clientsstr ), "%d\\%d", numcl, maxcl );
+ 	havePassword = !strcmp( Info_ValueForKey( info, "password" ), "1" );
+ 	isGoldSrc = !strcmp( Info_ValueForKey( info, "gs" ), "1" );
++	isSecure = !strcmp( Info_ValueForKey( info, "secure" ), "1" );
+ 	isLegacy = !strcmp( Info_ValueForKey( info, "legacy" ), "1" );
+ }
+ 
+@@ -591,7 +595,9 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+ 	server_t server( adr, info, is_favorite );
+ 
+ 	server.UpdateData();
+-	server.SetPing( EngFuncs::DoubleTime() - serversRefreshTime );
++	// Steam measured its own servers, and nothing is sent to them from here
++	const char *steamPing = Info_ValueForKey( info, "ping" );
++	server.SetPing( steamPing[0] ? atoi( steamPing ) / 1000.0f : EngFuncs::DoubleTime() - serversRefreshTime );
+ 
+ 	if( server.ping > filterPing )
+ 		return;
+@@ -655,6 +661,15 @@ void CMenuServerBrowser::Connect( server_t &server )
+ 	// prevent refresh during connect
+ 	menu_internetgames->refreshTime = uiStatic.realTime + 999999;
+ 
++	// The player's Steam account is at stake, so it's their call every time
++	if( server.isSecure && !staticSecureAgreed )
++	{
++		staticServerSelect = server;
++		menu_internetgames->secureBox.Show();
++		return;
++	}
++	staticSecureAgreed = false;
++
+ 	// ask user for password
+ 	if( server.havePassword )
+ 	{
+@@ -1085,8 +1100,8 @@ void CMenuServerBrowser::_Init( void )
+ 	gameList.SetCharSize( QM_SMALLFONT );
+ 	gameList.SetupColumn( COLUMN_PASSWORD, NULL, 32.0f, true );
+ 	gameList.SetupColumn( COLUMN_FAVORITE, NULL, 32.0f, true );
+-	gameList.SetupColumn( COLUMN_NAME, L( "Name" ), 0.40f );
+-	gameList.SetupColumn( COLUMN_MAP, L( "GameUI_Map" ), 0.25f );
++	gameList.SetupColumn( COLUMN_NAME, L( "Name" ), 0.35f );
++	gameList.SetupColumn( COLUMN_MAP, L( "GameUI_Map" ), 0.30f );
+ 	gameList.SetupColumn( COLUMN_PLAYERS, L( "Players" ), 100.0f, true );
+ 	gameList.SetupColumn( COLUMN_PING, L( "Ping" ), 120.0f, true );
+ 	gameList.SetupColumn( COLUMN_IP, L( "IP" ), 0, true );
+@@ -1112,6 +1127,16 @@ void CMenuServerBrowser::_Init( void )
+ 	if( !EngFuncs::CheckGameDll( ))
+ 		createGame->SetGrayed( true );	// server.dll is missed - remote servers only
+ 
++	secureBox.SetMessage( "This server runs Valve Anti-Cheat, and this isn't Valve's version of the game. A ban can't be undone, and covers every Half-Life engine game on your account. Join anyway?" );
++	secureBox.SetPositiveButton( L( "Join game" ), PC_JOIN_GAME );
++	secureBox.HighlightChoice( CMenuYesNoMessageBox::HIGHLIGHT_NO );
++	SET_EVENT_MULTI( secureBox.onPositive,
++	{
++		staticSecureAgreed = true;
++		CMenuServerBrowser::Connect( staticServerSelect );
++	});
++	secureBox.Link( this );
++
+ 	password.bHideInput = true;
+ 	password.bAllowColorstrings = false;
+ 	password.bNumbersOnly = false;
 diff --git a/3rdparty/mainui_cpp/menus/VR.cpp b/3rdparty/mainui_cpp/menus/VR.cpp
 index c03e88a..491a415 100644
 --- a/3rdparty/mainui_cpp/menus/VR.cpp

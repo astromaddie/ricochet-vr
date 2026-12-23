@@ -18,7 +18,7 @@ src=$build/src
 package=$build/package
 mkdir -p "$src"
 cd "$build"
-rsync -a --delete --exclude .git --include /game --include /3rdparty --exclude '/*' --exclude '/3rdparty/xash3d-fwgs/build*' \
+rsync -a --delete --exclude .git --include /game --include /3rdparty --include /steam-helper --exclude '/*' --exclude '/3rdparty/xash3d-fwgs/build*' \
   --exclude '.lock-waf*' --exclude '.waf3-*' --exclude __pycache__ "$top/" "$src/"
 for p in "$here"/patches/*.patch; do
   [ -f "$p" ] || continue
@@ -53,6 +53,9 @@ link="-L$libs -Wl,-rpath-link,$libs -Wl,--allow-shlib-undefined"
 cmake -S "$src/game" -B "$build/game" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE="$here/frame-toolchain.cmake" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build "$build/game" -j"$jobs"
+
+# Steam sign-in and server lists. A program of its own, because Valve's library isn't GPL
+aarch64-linux-gnu-gcc $flags -O2 -Wall -s "$src/steam-helper/steam_helper.c" -o "$build/steam-helper" $link -ldl
 
 sh "$here/package.sh" "$build" "$package"
 python3 "$here/check_abi.py" "$package"

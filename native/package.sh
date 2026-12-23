@@ -8,7 +8,7 @@ out=$2
 libs="$FRAME_SYSROOT/usr/lib/aarch64-linux-gnu"
 
 rm -rf "$out.new"
-mkdir -p "$out.new/lib/host" "$out.new/game"
+mkdir -p "$out.new/lib/host" "$out.new/game" "$out.new/steam-helper"
 find_one() {
     found=$(find "$1" -name "$2" -type f | head -n 1)
     [ -n "$found" ] || { echo "$2 isn't in $1" >&2; exit 1; }
@@ -28,6 +28,7 @@ cp -L "$build/sdl-install/lib/libSDL2-2.0.so.0" "$out.new/lib/"
 aarch64-linux-gnu-strip --strip-unneeded "$out.new/ricochetvr" "$out.new"/lib/*.so* "$out.new"/game/*.so
 cp -L "$libs/libopenxr_loader.so.1" "$libs"/libjsoncpp.so.25 "$out.new/lib/host/"
 cp "$here/launch.py" "$here/launch.sh" "$here/../game/LICENSE" "$out.new/"
+cp "$build/steam-helper" "$here/../steam-helper/steam_helper.py" "$out.new/steam-helper/"
 chmod +x "$out.new/launch.sh" "$out.new/launch.py" "$out.new/ricochetvr"
 [ ! -d "$out" ] || rm -rf "$out"
 mv "$out.new" "$out"
