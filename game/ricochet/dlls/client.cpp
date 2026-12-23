@@ -48,6 +48,7 @@ edict_t *EntSelectSpawnPoint( CBaseEntity *pPlayer );
 
 #include "discwar.h"
 #include "disc_arena.h"
+#include "bot.h"
 
 extern DLL_GLOBAL ULONG		g_ulModelIndexPlayer;
 extern DLL_GLOBAL BOOL		g_fGameOver;
@@ -145,6 +146,8 @@ GLOBALS ASSUMED SET:  g_fGameOver
 */
 void ClientDisconnect( edict_t *pEntity )
 {
+	Bot_Disconnected( pEntity );
+
 	// If they're in an arena, remove them
 	CBasePlayer *pPlayer = (CBasePlayer *)GET_PRIVATE(pEntity);
 	if ( pPlayer->m_pCurrentArena )
@@ -625,6 +628,7 @@ void ServerActivate( edict_t *pEdictList, int edictCount, int clientMax )
 
 	// Every call to ServerActivate should be matched by a call to ServerDeactivate
 	g_serveractive = 1;
+	Bot_ServerActivate();
 
 	// Clients have not been initialized yet
 	for ( i = 0; i < edictCount; i++ )
@@ -713,6 +717,8 @@ void ParmsChangeLevel( void )
 //
 void StartFrame( void )
 {
+	Bot_StartFrame();
+
 	if ( g_pGameRules )
 		g_pGameRules->Think();
 

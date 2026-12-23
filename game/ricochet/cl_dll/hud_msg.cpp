@@ -20,9 +20,7 @@
 #include "cl_util.h"
 #include "parsemsg.h"
 
-#include "vgui_int.h"
-#include "vgui_TeamFortressViewport.h"
-#include "vgui_discobjects.h"
+#include "disc_hud.h"
 
 /// USER-DEFINED SERVER MESSAGE HANDLERS
 
@@ -71,10 +69,7 @@ int CHud :: MsgFunc_GameMode(const char *pszName, int iSize, void *pbuf )
 	g_iArenaMode = READ_BYTE();
 	
 	if (gViewPort)
-	{
-		gViewPort->m_pDiscEndRound->setVisible( false );
-		gViewPort->m_pDiscStartRound->setVisible ( false );
-	}
+		gViewPort->HideRounds();
 
 	return 1;
 }

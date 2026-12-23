@@ -21,6 +21,7 @@
 
 #include "StudioModelRenderer.h"
 #include "GameStudioModelRenderer.h"
+#include "vr_client.h"
 
 // Global engine <-> studio model rendering code interface
 engine_studio_api_t IEngineStudio;
@@ -414,6 +415,10 @@ void CStudioModelRenderer::StudioSetUpTransform (int trivial_accept)
 	int				i;
 	vec3_t			angles;
 	vec3_t			modelpos;
+
+	// Held in a tracked hand
+	if ( VR_HandTransform( m_pCurrentEntity, *m_protationmatrix ) )
+		return;
 
 	VectorCopy( m_pCurrentEntity->origin, modelpos );
 
@@ -1014,6 +1019,11 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
 	vec3_t dir;
 
 	m_pCurrentEntity = IEngineStudio.GetCurrentEntity();
+
+	// The flat game's arm and disc. The discs in the hands take its place.
+	if ( VR_Active() && m_pCurrentEntity == gEngfuncs.GetViewModel() )
+		return 0;
+
 	IEngineStudio.GetTimes( &m_nFrameCount, &m_clTime, &m_clOldTime );
 	IEngineStudio.GetViewInfo( m_vRenderOrigin, m_vUp, m_vRight, m_vNormal );
 	IEngineStudio.GetAliasScale( &m_fSoftwareXScale, &m_fSoftwareYScale );

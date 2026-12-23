@@ -22,25 +22,17 @@
 #include "cl_util.h"
 #include <string.h>
 #include "netadr.h"
-#include "vgui_SchemeManager.h"
-
-#include "interface.h"
+#include "disc_hud.h"
+#include "vr_client.h"
 
 cl_enginefunc_t gEngfuncs;
 CHud gHUD	;
-TeamFortressViewport *gViewPort = NULL;
 
 extern "C"
 {
 #include "pm_shared.h"
 }
 
-#include "hud_servers.h"
-#include "vgui_int.h"
-
-CSysModule *g_hTrackerModule = NULL;
-#ifdef _WIN32
-#endif
 void InitInput (void);
 void EV_HookEvents( void );
 void IN_Commands( void );
@@ -84,18 +76,18 @@ int EXPORT HUD_GetHullBounds( int hullnumber, float *mins, float *maxs )
 	switch ( hullnumber )
 	{
 	case 0:				// Normal player
-		mins = Vector(-16, -16, -36);
-		maxs = Vector(16, 16, 36);
+		Vector(-16, -16, -36).CopyToArray( mins );
+		Vector(16, 16, 36).CopyToArray( maxs );
 		iret = 1;
 		break;
 	case 1:				// Crouched player
-		mins = Vector(-16, -16, -18 );
-		maxs = Vector(16, 16, 18 );
+		Vector(-16, -16, -18 ).CopyToArray( mins );
+		Vector(16, 16, 18 ).CopyToArray( maxs );
 		iret = 1;
 		break;
 	case 2:				// Point based hull
-		mins = Vector( 0, 0, 0 );
-		maxs = Vector( 0, 0, 0 );
+		Vector( 0, 0, 0 ).CopyToArray( mins );
+		Vector( 0, 0, 0 ).CopyToArray( maxs );
 		iret = 1;
 		break;
 	}
@@ -172,8 +164,8 @@ so the HUD can reinitialize itself.
 int EXPORT HUD_VidInit( void )
 {
 	gHUD.VidInit();
-
-	VGui_Startup();
+	gViewPort->VidInit();
+	VR_ClientVidInit();
 
 	return 1;
 }
@@ -192,7 +184,8 @@ int EXPORT HUD_Init( void )
 {
 	InitInput();
 	gHUD.Init();
-	Scheme_Init();
+	gViewPort->Init();
+	VR_ClientInit();
 	return 1;
 }
 
@@ -209,6 +202,7 @@ redraw the HUD.
 int EXPORT HUD_Redraw( float time, int intermission )
 {
 	gHUD.Redraw( time, intermission );
+	gViewPort->Draw( time, intermission );
 
 	return 1;
 }
@@ -259,7 +253,7 @@ Called by engine every frame that client .dll is loaded
 
 void EXPORT HUD_Frame( double time )
 {
-	ServersThink( time );
+	VR_ClientFrame();
 
 	GetClientVoiceMgr()->Frame(time);
 }

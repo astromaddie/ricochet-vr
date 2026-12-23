@@ -29,8 +29,8 @@ extern "C"
 #include <string.h>
 #include <ctype.h>
 
-#include "vgui_TeamFortressViewport.h"
-#include "vgui_discobjects.h"
+#include "disc_hud.h"
+#include "vr_client.h"
 
 // Observer Movement modes (stored in pev->iuser1, so the physics code can get at them)
 #define OBS_CHASE_LOCKED		1
@@ -418,7 +418,8 @@ void IN_SpeedDown(void) {KeyDown(&in_speed);}
 void IN_SpeedUp(void) {KeyUp(&in_speed);}
 void IN_StrafeDown(void) {KeyDown(&in_strafe);}
 void IN_StrafeUp(void) {KeyUp(&in_strafe);}
-void IN_Attack2Down(void) {KeyDown(&in_attack2);}
+static bool Watching( const char *command );
+void IN_Attack2Down(void) { if ( !Watching( "ob_mode" ) ) KeyDown(&in_attack2);}
 void IN_Attack2Up(void) {KeyUp(&in_attack2);}
 void IN_UseDown (void) {KeyDown(&in_use);}
 void IN_UseUp (void) {KeyUp(&in_use);}
@@ -433,8 +434,20 @@ void IN_Alt1Up(void) {KeyUp(&in_alt1);}
 void IN_GraphDown(void) {KeyDown(&in_graph);}
 void IN_GraphUp(void) {KeyUp(&in_graph);}
 
+// While watching, the throw buttons change what's being watched. The original does
+// this from the keys, but the headset's buttons arrive here as commands.
+static bool Watching( const char *command )
+{
+	if ( !g_iUser1 )
+		return false;
+	ServerCmd( command );
+	return true;
+}
+
 void IN_AttackDown(void)
 {
+	if ( Watching( "ob_next" ) )
+		return;
 	KeyDown( &in_attack );
 }
 
@@ -540,13 +553,7 @@ float CL_KeyState (kbutton_t *key)
 
 bool bCanMoveMouse ( void )
 {
-	if ( gViewPort && ( gViewPort->m_iUser1 == OBS_ROAMING || gViewPort->m_iUser1 == OBS_CHASE_FREE ) )
-		 return TRUE;
-
-	if ( gViewPort && gViewPort->m_iUser1 == OBS_LOCKEDVIEW )
-		 return FALSE;
-
-	return TRUE;
+	return g_iUser1 != OBS_LOCKEDVIEW;
 }
 /*
 ================
@@ -689,10 +696,6 @@ void EXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int active )
 	//
 	cmd->buttons = CL_ButtonBits( 1 );
 
-	// If they're in a modal dialog, ignore the attack button.
-	if( GetClientVoiceMgr()->IsInSquelchMode() )
-		cmd->buttons &= ~IN_ATTACK;
-	
 	// Using joystick?
 	if ( in_joystick->value )
 	{
@@ -713,6 +716,7 @@ void EXPORT CL_CreateMove ( float frametime, struct usercmd_s *cmd, int active )
 	{
 		VectorCopy( viewangles, cmd->viewangles );
 		VectorCopy( viewangles, oldangles );
+		VR_AimCommand( cmd );
 	}
 	else
 	{
@@ -974,15 +978,7 @@ void ShutdownInput (void)
 	KB_Shutdown();
 }
 
-#include "interface.h"
-
 void EXPORT HUD_Shutdown( void )
 {
 	ShutdownInput();
-
-	extern CSysModule *g_hTrackerModule;
-	if (g_hTrackerModule)
-	{
-		Sys_UnloadModule(g_hTrackerModule);
-	}
 }

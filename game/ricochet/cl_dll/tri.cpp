@@ -23,6 +23,7 @@
 #include "entity_state.h"
 #include "cl_entity.h"
 #include "triangleapi.h"
+#include "vr_client.h"
 
 extern "C"
 {
@@ -120,6 +121,7 @@ Render any triangles with transparent rendermode needs here
 */
 void EXPORT HUD_DrawTransparentTriangles( void )
 {
+	VR_DrawAim();
 
 #if defined( TEST_IT )
 //	Draw_Triangles();

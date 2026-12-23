@@ -91,7 +91,7 @@ char *CHudTextMessage::LocaliseTextString( const char *msg, char *dst_buffer, in
 // As above, but with a local static buffer
 char *CHudTextMessage::BufferedLocaliseTextString( const char *msg )
 {
-	char dst_buffer[1024];
+	static char dst_buffer[1024];
 	return LocaliseTextString( msg, dst_buffer, 1024 );
 }
 
@@ -189,9 +189,9 @@ int CHudTextMessage::MsgFunc_TextMsg( const char *pszName, int iSize, void *pbuf
 		break;
 
 	case HUD_PRINTNOTIFY:
-		psz[0] = 1;  // mark this message to go into the notify buffer
-		safe_sprintf( psz+1, MSG_BUF_SIZE - 1, msg_text, sstr1, sstr2, sstr3, sstr4 );
-		ConsolePrint( ConvertCRtoNL( psz ) );
+		// The console's own corner is out of sight in a headset, so these go with the chat
+		safe_sprintf( psz, MSG_BUF_SIZE, msg_text, sstr1, sstr2, sstr3, sstr4 );
+		gHUD.m_SayText.SayTextPrint( ConvertCRtoNL( psz ), 128 );
 		break;
 
 	case HUD_PRINTTALK:

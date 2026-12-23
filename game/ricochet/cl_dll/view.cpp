@@ -47,6 +47,8 @@ extern "C"
 
 }
 
+#include "vr_client.h"
+
 void V_DropPunchAngle ( float frametime, float *ev_punchangle );
 void VectorAngles( const float *forward, float *angles );
 
@@ -155,7 +157,8 @@ float V_CalcBob ( struct ref_params_s *pparams )
 	static float	lasttime;
 	vec3_t	vel;
 	
-	if ( pparams->spectator || iIsSpectator )
+	// Only the player's own head moves the view in a headset
+	if ( pparams->spectator || iIsSpectator || VR_Active() )
 		return 0;
 
 	if ( pparams->onground == -1 ||
@@ -434,7 +437,8 @@ void V_CalcIntermissionRefdef ( struct ref_params_s *pparams )
 	old = v_idlescale;
 	v_idlescale = 1;
 
-	V_AddIdle ( pparams );
+	if ( !VR_Active() )
+		V_AddIdle ( pparams );
 
 	v_idlescale = old;
 
@@ -520,7 +524,9 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 		// Get the angles from the physics code
 		VectorCopy( vecNewViewAngles, pparams->cl_viewangles );
 	}
-	else if ( pparams->health == -5 )
+	// Falling out of the level pulls the camera up behind the player and spins it.
+	// That's not something to do to somebody's head, so in VR they just fall.
+	else if ( pparams->health == -5 && !VR_Active() )
 	{
 		CAM_ToThirdPerson();
 
@@ -600,8 +606,11 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 
 	VectorCopy ( pparams->cl_viewangles, pparams->viewangles );
 
-	gEngfuncs.V_CalcShake();
-	gEngfuncs.V_ApplyShake( pparams->vieworg, pparams->viewangles, 1.0 );
+	if ( !VR_Active() )
+	{
+		gEngfuncs.V_CalcShake();
+		gEngfuncs.V_ApplyShake( pparams->vieworg, pparams->viewangles, 1.0 );
+	}
 
 	// never let view origin sit exactly on a node line, because a water plane can
 	// dissapear when viewed with the eye exactly on it.
@@ -672,9 +681,11 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 
 	pparams->vieworg[2] += waterOffset;
 	
-	V_CalcViewRoll ( pparams );
-	
-	V_AddIdle ( pparams );
+	if ( !VR_Active() )
+	{
+		V_CalcViewRoll ( pparams );
+		V_AddIdle ( pparams );
+	}
 
 	// offsets
 	VectorCopy( pparams->cl_viewangles, angles );
@@ -725,7 +736,8 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 	VectorAdd( view->origin, pparams->viewheight, view->origin );
 
 	// Let the viewmodel shake at about 10% of the amplitude
-	gEngfuncs.V_ApplyShake( view->origin, view->angles, 0.9 );
+	if ( !VR_Active() )
+		gEngfuncs.V_ApplyShake( view->origin, view->angles, 0.9 );
 
 	for ( i = 0; i < 3; i++ )
 	{
@@ -763,10 +775,13 @@ void V_CalcNormalRefdef ( struct ref_params_s *pparams )
 	}
 
 	// Add in the punchangle, if any
-	VectorAdd ( pparams->viewangles, pparams->punchangle, pparams->viewangles );
+	if ( !VR_Active() )
+	{
+		VectorAdd ( pparams->viewangles, pparams->punchangle, pparams->viewangles );
 
-	// Include client side punch, too
-	VectorAdd ( pparams->viewangles, (float *)&ev_punchangle, pparams->viewangles);
+		// Include client side punch, too
+		VectorAdd ( pparams->viewangles, (float *)&ev_punchangle, pparams->viewangles);
+	}
 
 	V_DropPunchAngle ( pparams->frametime, (float *)&ev_punchangle );
 

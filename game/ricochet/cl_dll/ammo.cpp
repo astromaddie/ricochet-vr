@@ -26,6 +26,20 @@
 #include <stdio.h>
 
 #include "ammohistory.h"
+#include "vr_client.h"
+
+// A crosshair in the middle of the view means nothing when the hand aims. The
+// headset gets a mark where the disc will hit instead, from VR_DrawAim.
+#undef SetCrosshair
+static void SetCrosshair( HSPRITE spr, wrect_t rc, int r, int g, int b )
+{
+	static wrect_t none;
+
+	if ( VR_Active() )
+		(*gEngfuncs.pfnSetCrosshair)( 0, none, 0, 0, 0 );
+	else
+		(*gEngfuncs.pfnSetCrosshair)( spr, rc, r, g, b );
+}
 
 WEAPON *gpActiveSel;	// NULL means off, 1 means just the menu bar, otherwise
 						// this points to the active weapon menu item

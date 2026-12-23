@@ -274,8 +274,13 @@ char *Ricochet_LoadEntityLump( const char *filename )
 	char		*fileBuffer = NULL, *buffer, *entlump;
 
 	fileBuffer = (char *)gEngfuncs.COM_LoadFile((char *)filename, 5, &size);
-	if (size < sizeof(dheader_t))
+	if ( !fileBuffer )
 		return NULL;
+	if (size < (int)sizeof(dheader_t))
+	{
+		gEngfuncs.COM_FreeFile(fileBuffer);
+		return NULL;
+	}
 
 	// Read in the .bsp header
 	memcpy(&header, fileBuffer, sizeof(dheader_t));
@@ -332,9 +337,9 @@ void Ricochet_LoadJumpPads( const char *map )
 	char	*buffer = NULL;
 	char	filename[ 256 ];
 
-	sprintf( filename, "%s/%s", gEngfuncs.pfnGetGameDirectory(), map );
-
-	// TODO:  Fix Slashes?
+	// Xash looks from the game folder already
+	strncpy( filename, map, sizeof( filename ) - 1 );
+	filename[ sizeof( filename ) - 1 ] = 0;
 
 	// Reset count
 	s_num_pads = 0;
@@ -404,6 +409,8 @@ void Ricochet_PadTouched( int numpads, ric_pad_t *pads, ric_pad_t *pad, struct l
 
 	// Find the target
 	target = Ricochet_FindTarget( pad->target, numpads, pads );
+	if ( !target )
+		return;
 
 	// Target now points to target pad
 	for ( i = 0; i < 3; i++ )

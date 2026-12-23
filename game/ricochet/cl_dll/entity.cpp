@@ -24,6 +24,7 @@
 #include "event_api.h"
 #include "pm_defs.h"
 #include "pmtrace.h"
+#include "vr_client.h"
 
 #include <string.h>
 
@@ -219,6 +220,7 @@ void EXPORT HUD_CreateEntities( void )
 	Game_AddObjects();
 
 	GetClientVoiceMgr()->CreateEntities();
+	VR_AddHandEntities();
 }
 
 /*

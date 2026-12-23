@@ -3988,7 +3988,7 @@ void CBasePlayer :: UpdateClientData( void )
 	{
 		m_fInitHUD = FALSE;
 		gInitHUD = FALSE;
-		m_flSendArenaStatus = gpGlobals->time = 1.0f;
+		m_flSendArenaStatus = gpGlobals->time + 1.0f;
 
 		MESSAGE_BEGIN( MSG_ONE, gmsgResetHUD, NULL, pev );
 			WRITE_BYTE( 0 );

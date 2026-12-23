@@ -576,9 +576,9 @@ public:
 
 extern CHud gHUD;
 
-class TeamFortressViewport;
+class CDiscHud;
 
-extern TeamFortressViewport *gViewPort;
+extern CDiscHud *gViewPort;
 
 extern int g_iPlayerClass;
 extern int g_iTeamNumber;

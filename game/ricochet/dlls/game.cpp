@@ -16,6 +16,7 @@
 #include "eiface.h"
 #include "util.h"
 #include "game.h"
+#include "bot.h"
 
 
 cvar_t	displaysoundlist = {"displaysoundlist","0"};
@@ -465,6 +466,7 @@ void GameDLLInit( void )
 	g_footsteps = CVAR_GET_POINTER( "mp_footsteps" );
 
 	CVAR_REGISTER (&displaysoundlist);
+	Bot_Init();
 
 	CVAR_REGISTER (&teamplay);
 	CVAR_REGISTER (&fraglimit);

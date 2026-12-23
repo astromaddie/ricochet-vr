@@ -22,7 +22,6 @@
 #include "camera.h"
 #include "in_defs.h"
 
-#include "SDL2/SDL_mouse.h"
 #include "port.h"
 
 float CL_KeyState (kbutton_t *key);
@@ -98,7 +97,7 @@ void CAM_EndDistance(void);
 
 void SDL_GetCursorPos( POINT *p )
 {
-	SDL_GetMouseState( (int *)&p->x, (int *)&p->y );
+	p->x = p->y = 0;
 }
 
 void SDL_SetCursorPos( const int x, const int y )

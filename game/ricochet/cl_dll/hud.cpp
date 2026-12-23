@@ -23,60 +23,12 @@
 #include <string.h>
 #include <stdio.h>
 #include "parsemsg.h"
-#include "hud_servers.h"
-#include "vgui_TeamFortressViewport.h"
+#include "disc_hud.h"
 
 #include "demo.h"
 #include "demo_api.h"
 
-#include "vgui_ScorePanel.h"
 
-extern TeamFortressViewport *gViewPort;
-
-
-class CHLVoiceStatusHelper : public IVoiceStatusHelper
-{
-public:
-	virtual void GetPlayerTextColor(int entindex, int color[3])
-	{
-		color[0] = color[1] = color[2] = 255;
-
-	/*	if( entindex >= 0 && entindex < sizeof(g_PlayerExtraInfo)/sizeof(g_PlayerExtraInfo[0]) )
-		{
-			int iTeam = g_PlayerExtraInfo[entindex].teamnumber;
-
-			if ( iTeam < 0 )
-			{
-				iTeam = 0;
-			}
-
-			iTeam = iTeam % iNumberOfTeamColors;
-
-			color[0] = iTeamColors[iTeam][0];
-			color[1] = iTeamColors[iTeam][1];
-			color[2] = iTeamColors[iTeam][2];
-		}*/
-	}
-
-	virtual void UpdateCursorState()
-	{
-		gViewPort->UpdateCursorState();
-	}
-
-	virtual int	GetAckIconHeight()
-	{
-		return ScreenHeight - gHUD.m_iFontHeight*3 - 6;
-	}
-
-	virtual bool			CanShowSpeakerLabels()
-	{
-		if( gViewPort && gViewPort->m_pScoreBoard )
-			return !gViewPort->m_pScoreBoard->isVisible();
-		else
-			return false;
-	}
-};
-static CHLVoiceStatusHelper g_VoiceStatusHelper;
 
 extern client_sprite_t *GetSpriteList(client_sprite_t *pList, const char *psz, int iRes, int iCount);
 
@@ -84,14 +36,6 @@ extern cvar_t *sensitivity;
 cvar_t *cl_lw = NULL;
 
 void ShutdownInput (void);
-
-void __CmdFunc_ToggleServerBrowser( void )
-{
-	if ( gViewPort )
-	{
-		gViewPort->ToggleServerBrowser();
-	}
-}
 
 //DECLARE_MESSAGE(m_Logo, Logo)
 int __MsgFunc_Logo(const char *pszName, int iSize, void *pbuf)
@@ -126,22 +70,6 @@ int __MsgFunc_GameMode(const char *pszName, int iSize, void *pbuf )
 	return gHUD.MsgFunc_GameMode( pszName, iSize, pbuf );
 }
 
-void __CmdFunc_OpenCommandMenu(void)
-{
-	if ( gViewPort )
-	{
-		gViewPort->ShowCommandMenu();
-	}
-}
-
-void __CmdFunc_CloseCommandMenu(void)
-{
-	if ( gViewPort )
-	{
-		gViewPort->InputSignalHideCommandMenu();
-	}
-}
-
 int __MsgFunc_StartRnd(const char *pszName, int iSize, void *pbuf)
 {
 	if (gViewPort)
@@ -165,9 +93,8 @@ int __MsgFunc_ScoreInfo(const char *pszName, int iSize, void *pbuf)
 
 int __MsgFunc_TeamScore(const char *pszName, int iSize, void *pbuf)
 {
-	if (gViewPort)
-		return gViewPort->MsgFunc_TeamScore( pszName, iSize, pbuf );
-	return 0;
+	// Ricochet has no team totals to draw.
+	return 1;
 }
 
 int __MsgFunc_TeamInfo(const char *pszName, int iSize, void *pbuf)
@@ -219,9 +146,6 @@ void CHud :: Init( void )
 	HOOK_MESSAGE( Reward );
 	HOOK_MESSAGE( Frozen );
 
-	HOOK_COMMAND( "+commandmenu", OpenCommandMenu );
-	HOOK_COMMAND( "-commandmenu", CloseCommandMenu );
-
 	m_iLogo = 0;
 	m_iFOV = 0;
 
@@ -264,9 +188,7 @@ void CHud :: Init( void )
 	m_SayText.Init();
 	m_Menu.Init();
 
-	GetClientVoiceMgr()->Init(&g_VoiceStatusHelper, (vgui::Panel **)&gViewPort);
-
-	ServersInit();
+	GetClientVoiceMgr()->Init();
 
 	MsgFunc_ResetHUD(0, 0, NULL );
 }
@@ -290,8 +212,6 @@ CHud :: ~CHud()
 		}
 		m_pHudList = NULL;
 	}
-
-	ServersShutdown();
 }
 
 // GetSpriteIndex()

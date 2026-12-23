@@ -24,6 +24,7 @@
 
 #include "eventscripts.h"
 #include "ev_hldm.h"
+#include "vr_client.h"
 
 #include "r_efx.h"
 #include "event_api.h"
@@ -80,6 +81,7 @@ void EV_FireDisc( event_args_t *args )
 	{
 		// Add muzzle flash to current weapon model
 		gEngfuncs.pEventAPI->EV_WeaponAnimation( DISC_THROW1, 2 );
+		VR_Buzz( decap ? 0.8f : 0.4f );
 	}
 
 	if ( decap )
