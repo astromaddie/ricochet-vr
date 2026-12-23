@@ -1,160 +1,200 @@
 #!/usr/bin/env python3
-"""Start Lambda1VR with the original Steam files and per-user saves."""
+"""Start Ricochet VR on the Steam Frame.
+
+Ricochet (Steam app 60) and the valve folder beside it are read where Steam installed them and are never
+written to. The config and everything else the game writes go in $XDG_DATA_HOME/RicochetVR (normally
+~/.local/share/RicochetVR). Without Ricochet in Steam, put copies of its ricochet and valve folders there.
+Arguments after launch.py go to the engine.
+"""
 import os
 from pathlib import Path
 import re
-import shutil
 import sys
-import tempfile
-from zipfile import ZipFile
+import time
 
+# Always these libraries, whatever the installed liblist.gam names. Bot packs change that file.
+GAMEINFO = """title "Ricochet"
+basedir "valve"
+fallback_dir "valve"
+startmap ""
+version "1"
+type "multiplayer_only"
+gamemode "multiplayer_only"
+mp_entity "info_ricochet"
+nomodels "1"
+gamedll "dlls/ricochet.dll"
+gamedll_linux "dlls/ricochet.so"
+render_picbutton_text "1"
+"""
 
-GAMES = {
-    "valve": ("Half-Life", 70, "c0a0"),
-    "bshift": ("Blue Shift", 130, "ba_tram1"),
-    "gearbox": ("Opposing Force", 50, "of0a0"),
+# What the menu's advanced options for a new match show, and what they start at
+SETTINGS = """VERSION 1.0
+
+DESCRIPTION SERVER_OPTIONS
+{
+	"bot_quota" { "Bots" { NUMBER 0 31 } { "3" } }
+	"bot_skill" { "Bot skill" { LIST "Very easy" "1" "Easy" "2" "Normal" "3" "Hard" "4" "Very hard" "5" } { "3" } }
+	"rc_arena" { "Arena rounds on arena maps" { BOOL } { "1" } }
+	"rc_rounds" { "Rounds to win in an arena" { NUMBER 1 9 } { "3" } }
+	"rc_playersperteam" { "Players on a side in an arena" { NUMBER 1 4 } { "1" } }
+	"mp_fraglimit" { "Points to win, 0 for no limit" { NUMBER 0 -1 } { "0" } }
+	"mp_timelimit" { "Minutes to play, 0 for no limit" { NUMBER 0 -1 } { "0" } }
 }
+"""
+
+
+def data_dir(here):
+    base = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share")
+    # A test title can keep its own data folder: put its name in data-name beside launch.py
+    name = "RicochetVR"
+    marker = here / "data-name"
+    if marker.is_file():
+        wanted = marker.read_text().strip()
+        if re.fullmatch(r"[A-Za-z0-9_.-]+", wanted) and wanted not in (".", ".."):
+            name = wanted
+    data = base / name
+    (data / "ricochet").mkdir(parents=True, exist_ok=True)
+    return data
 
 
 def vdf_values(path, key):
-    if not path.is_file():
+    try:
+        contents = path.read_text(errors="replace")
+    except OSError:
         return []
-    contents = path.read_text(errors="replace")
     return [value.replace(r"\\", "\\") for value in
             re.findall(r'"' + key + r'"\s*"((?:\\.|[^"\\])*)"', contents, re.I)]
 
 
-def game_directory(folder):
-    title, appid, start = GAMES[folder]
-    steam = Path.home() / ".local/share/Steam"
+def steam_installs(appid):
+    """Every folder Steam has this app in. Only the library paths come from libraryfolders.vdf: its list
+    of apps can be behind, so each library's own manifest decides."""
+    steam = Path(os.getenv("RICOCHETVR_STEAM") or Path.home() / ".local/share/Steam")
+    seen = set()
     for root in [steam, *map(Path, vdf_values(steam / "steamapps/libraryfolders.vdf", "path"))]:
         apps = root / "steamapps"
-        for name in vdf_values(apps / "appmanifest_70.acf", "installdir"):
-            game = apps / "common" / name
-            if ((game / "valve/maps/c0a0.bsp").is_file()
-                    and (game / folder / "maps" / f"{start}.bsp").is_file()):
-                return game
-    sys.exit(f"Install {title} (Steam app {appid}) alongside Half-Life before launching Lambda1VR.")
-
-
-def copy_missing(src, dst):
-    if not Path(dst).exists():
-        shutil.copy2(src, dst)
-    return dst
-
-
-def profile(here):
-    user = Path(os.getenv("XDG_DATA_HOME") or Path.home() / ".local/share") / "Lambda1VR"
-    user.mkdir(parents=True, exist_ok=True)
-    valve = user / "valve"
-    if not valve.exists():
-        old = Path.home() / "Documents/Lambda1VR/valve"
-        with tempfile.TemporaryDirectory(dir=user) as tmp:
-            staging = Path(tmp) / "valve"
-            if old.is_dir():
-                shutil.copytree(old, staging, ignore=shutil.ignore_patterns(
-                    "*.so", "*.dll", "opengl.cfg*", "video.cfg*", "demoheader.tmp"))
-                # Ignore the Android renderer's archived VBO default on import.
-                config = staging / "config.cfg"
-                if config.is_file():
-                    config.write_bytes(re.sub(rb'(?m)^r_vbo[ \t]+"0"[ \t]*\r?$\n?', b"", config.read_bytes()))
-            shutil.copytree(here / "defaults", staging, dirs_exist_ok=True,
-                            copy_function=copy_missing)
-            # The old Android profile can contain Quest instructions on this tile.
-            tile = Path("resource/background/800_1_a_loading.tga")
-            if (here / "defaults" / tile).is_file():
-                shutil.copy2(here / "defaults" / tile, staging / tile)
-            staging.rename(valve)
-    return user
-
-
-def import_background(user, archive):
-    # Steam's 800x600 tiles can be black. Use the same background as the APK,
-    # with Frame controls on the first tile. Fill gaps on older profiles too.
-    rel = Path("resource/background")
-    dest = user / "valve" / rel
-    first = "800_1_a_loading.tga"
-    help_tile = Path(__file__).resolve().parent / "defaults" / rel / first
-    if help_tile.is_file():
-        dest.mkdir(parents=True, exist_ok=True)
-        copy_missing(help_tile, dest / first)
-    for entry in archive.namelist():
-        if not re.fullmatch(r"assets/background/800_[123]_[abcd]_loading\.tga", entry):
+        if apps in seen:
             continue
-        name = Path(entry).name
-        if name != first and not (dest / name).exists():
-            dest.mkdir(parents=True, exist_ok=True)
-            (dest / name).write_bytes(archive.read(entry))
+        seen.add(apps)
+        for name in vdf_values(apps / f"appmanifest_{appid}.acf", "installdir"):
+            yield apps / "common" / name
 
 
-def import_models(user, folder):
-    # Xash may already have created an empty directory or gameinfo.txt.
-    dest = user / folder
-    dest.mkdir(exist_ok=True)
-    for name in (("config.cfg", "commands.lst", "keyboard.cfg") if folder != "valve" else ()):
-        src = user / "valve" / name
-        if src.is_file():
-            copy_missing(src, dest / name)
+def has_game(root):
+    return (root / "ricochet/maps/rc_deathmatch.bsp").is_file() and (root / "valve/halflife.wad").is_file()
 
-    # The two campaigns override different models. Only import the VR assets
-    # from the local Android build. Steam supplies the rest through XASH3D_RODIR.
-    apk = Path(__file__).resolve().parent / "models.apk"
-    if not apk.is_file():
-        apk = Path.home() / "devkit-game/Lambda1VR/Lambda1VR.apk"
-    if not apk.is_file():
+
+def find_game(data):
+    for root in steam_installs(60):
+        if has_game(root):
+            return root
+    if has_game(data):
+        return data
+    sys.exit(f"Install Ricochet (Steam app 60), or copy its ricochet and valve folders to {data}.")
+
+
+def write_if_changed(target, content):
+    if target.is_file() and target.stat().st_size == len(content) and target.read_bytes() == content:
+        return 0
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".new")
+    tmp.write_bytes(content)
+    os.replace(tmp, target)
+    return 1
+
+
+def install_files(here, data, root):
+    game = data / "ricochet"
+    count = 0
+    for library in sorted((here / "game").glob("*.so")):
+        folder = "dlls" if library.name.startswith("ricochet_") else "cl_dlls"
+        count += write_if_changed(game / folder / library.name, library.read_bytes())
+    info = game / "gameinfo.txt"
+    count += write_if_changed(info, GAMEINFO.encode())
+    # The engine takes whichever description of the game is newer
+    newest = max([time.time()] + [p.stat().st_mtime + 2 for p in
+                                  (root / "ricochet/liblist.gam", root / "ricochet/gameinfo.txt", game / "liblist.gam")
+                                  if p.is_file() and p != info])
+    os.utime(info, (newest, newest))
+    # The menu keeps the choices in here, so only the first start or an installed copy writes it
+    settings = game / "settings.scr"
+    if not settings.is_file() or b"bot_quota" not in settings.read_bytes():
+        count += write_if_changed(settings, SETTINGS.encode())
+    return count
+
+
+def first_config(data, root):
+    """Start from the game's defaults, with the player's name out of the desktop config. Without a config of
+    our own the engine would run the desktop one, with its mouse, video and rate settings."""
+    config = data / "ricochet/config.cfg"
+    if config.exists() or root == data:
         return
-    with ZipFile(apk) as archive:
-        import_background(user, archive)
-        if (dest / "models/no_copy").exists():
-            return
-        # Expansion maps can shadow the base VR models with desktop ones.
-        # Prefer the campaign replacements (e.g. Barney's hand) over shared assets.
-        for prefix in (Path("assets", folder), Path("assets")):
-            for name in archive.namelist():
-                path = Path(name)
-                if not path.is_relative_to(prefix) or ".." in path.parts:
-                    continue
-                rel = path.relative_to(prefix)
-                if (not rel.parts or rel.parts[0] not in ("models", "sound", "sprites")
-                        or rel.suffix not in (".mdl", ".wav", ".spr", ".tga")):
-                    continue
-                target = dest / rel
-                if not target.exists():
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(archive.read(name))
+    names = []
+    try:
+        for line in (root / "ricochet/config.cfg").read_text(errors="replace").splitlines():
+            if re.fullmatch(r'\s*(name|topcolor|bottomcolor)\s+"[^";]*"\s*', line):
+                names.append(line.strip())
+    except OSError:
+        pass
+    config.write_text("\n".join(names) + "\n")
+
+
+def open_log(data):
+    # The headset shows no console: keep this run's output in ricochetvr.log and the one before in ricochetvr.old.log
+    log = data / "ricochetvr.log"
+    if log.exists():
+        os.replace(log, data / "ricochetvr.old.log")
+    fd = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+    os.dup2(fd, 1)
+    os.dup2(fd, 2)
+    os.close(fd)
 
 
 def main(args):
     here = Path(__file__).resolve().parent
-    folder = "valve"
-    if "-game" in args:
-        i = args.index("-game")
-        if args.count("-game") != 1 or i + 1 == len(args) or args[i + 1] not in GAMES:
-            sys.exit("Use -game valve, -game bshift or -game gearbox.")
-        folder = args[i + 1]
-        del args[i:i + 2]
+    data = data_dir(here)
+    open_log(data)
+    root = find_game(data)
+    print(f"[launch] data {data}, game {root}", flush=True)
+    print(f"[launch] {install_files(here, data, root)} files updated in the data folder", flush=True)
+    first_config(data, root)
 
-    game = game_directory(folder)
-    user = profile(here)
-    if folder != "valve":
-        modules = here / "lib" / folder
-        for name in ("libclient.so", "libserver.so"):
-            if not (modules / name).is_file():
-                sys.exit(f"Missing native game module {modules / name}")
-        # Override the engine's lib/ RUNPATH for the two game libraries only.
-        old = os.getenv("LD_LIBRARY_PATH")
-        os.environ["LD_LIBRARY_PATH"] = str(modules) + (os.pathsep + old if old else "")
-    import_models(user, folder)
-    os.environ.update(XASH3D_BASEDIR=str(user), XASH3D_RODIR=str(game),
-                      XASH3D_GAMEDIR=folder, SDL_VIDEODRIVER="x11")
-    # Turnip can lose moving geometry on the Frame's tiled render path.
-    # Use system memory for this game only. Leave explicit GMEM overrides alone.
-    flags = os.getenv("TU_DEBUG", "")
-    if not {"sysmem", "gmem"}.intersection(re.split(r"[,\s]+", flags)):
-        os.environ["TU_DEBUG"] = flags + ",sysmem" if flags else "sysmem"
-    os.chdir(user)
-    binary = str(here / "Lambda1VR")
-    os.execv(binary, [binary, "-game", folder, *args])
+    # A one-shot test file for unattended runs: line 1 is extra engine arguments, line 2 the RICOCHETVR_TEST
+    # options (render,timing,dump=N,exit=N, and env=NAME=VALUE for driver variables), line 3 the
+    # RICOCHETVR_TEST_COMMANDS. It's removed as it's read, so the next start is a normal one.
+    test = data / "frame-test.txt"
+    if test.is_file():
+        lines = test.read_text().splitlines() + ["", "", ""]
+        test.unlink()
+        args = [*args, *lines[0].split()]
+        if lines[1].strip():
+            os.environ["RICOCHETVR_TEST"] = lines[1].strip()
+            for option in lines[1].strip().split(","):
+                m = re.fullmatch(r"env=((?:RICOCHETVR|MESA|ZINK|TU|GALLIUM)_[A-Z0-9_]+)=([A-Za-z0-9_.+-]*)", option)
+                if m:
+                    os.environ[m.group(1)] = m.group(2).replace("+", ",")
+        if lines[2].strip():
+            os.environ["RICOCHETVR_TEST_COMMANDS"] = lines[2].strip()
+        print(f"[launch] test run: {' '.join(args)} / {lines[1].strip()} / {lines[2].strip()}", flush=True)
+
+    # Steam starts devkit titles on the SteamOS host, which has no OpenXR loader; lib/host has one
+    paths = [str(here / "lib")]
+    if not Path("/run/host/container-manager").exists():
+        paths.append(str(here / "lib/host"))
+    if os.getenv("LD_LIBRARY_PATH"):
+        paths.append(os.environ["LD_LIBRARY_PATH"])
+    os.environ.update(LD_LIBRARY_PATH=os.pathsep.join(paths), XASH3D_BASEDIR=str(data),
+                      XASH3D_GAME="ricochet", XASH3D_EXTRAS_PAK1=str(here / "extras-engine.pk3"),
+                      SDL_VIDEODRIVER="x11")
+    if root != data:
+        os.environ["XASH3D_RODIR"] = str(root)
+    # Turnip's tiled path can lose moving geometry on the Frame
+    os.environ.setdefault("TU_DEBUG", "sysmem")
+    os.environ.setdefault("ZINK_DEBUG", "flushsync")
+    print(f"[launch] TU_DEBUG={os.environ['TU_DEBUG']}, ZINK_DEBUG={os.environ['ZINK_DEBUG']}", flush=True)
+    os.chdir(data)
+    binary = str(here / "ricochetvr")
+    os.execv(binary, [binary, "-console", "-log", *args])
 
 
 if __name__ == "__main__":

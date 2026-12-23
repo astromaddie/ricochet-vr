@@ -1,0 +1,977 @@
+diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_game.c b/3rdparty/xash3d-fwgs/engine/client/cl_game.c
+index bdadc97a..8780b123 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/cl_game.c
++++ b/3rdparty/xash3d-fwgs/engine/client/cl_game.c
+@@ -29,6 +29,9 @@ GNU General Public License for more details.
+ #include "vgui_draw.h"
+ #include "sound.h"		// SND_STOP_LOOPING
+ #include "platform/platform.h"
++#ifdef XASH_STEAM_FRAME
++#include "platform/steamframe/frame.h"
++#endif
+ 
+ #define MAX_LINELENGTH	80
+ #define MAX_TEXTCHANNELS	8		// must be power of two (GoldSrc uses 4 channels)
+@@ -280,6 +283,34 @@ void CL_CenterPrint( const char *text, float y )
+ 	clgame.centerPrint.y = CL_AdjustYPos( y, clgame.centerPrint.totalHeight );
+ }
+ 
++static struct
++{
++	qboolean playing;	// a game in the headset, not a menu or a flat screen
++	float scale;		// the window's share of the eye's picture
++	float shift;		// moves it sideways for the eye being drawn, so it's a few metres away
++} vr_hud;
++
++/*
++====================
++SPR_StartVRHud
++
++once for each eye, before its 2D is drawn
++====================
++*/
++void SPR_StartVRHud( void )
++{
++	vr_hud.playing = Cvar_VariableValue( "vr_gamemode" ) > 0;
++	vr_hud.scale = bound( 0.2f, Cvar_VariableValue( "vr_hud_size" ), 1.0f );
++	vr_hud.shift = 0;
++#ifdef XASH_STEAM_FRAME
++	const ref_frame_eye_t *eye = (const ref_frame_eye_t *)Frame_EyePtr();
++	const float distance = Cvar_VariableValue( "vr_hud_distance" );
++
++	if( vr_hud.playing && eye->stereo && distance > 0.3f ) // offset[1] is metres to the left
++		vr_hud.shift = eye->offset[1] / distance / ( eye->right - eye->left ) * refState.width;
++#endif
++}
++
+ /*
+ ====================
+ SPR_AdjustSize
+@@ -294,11 +325,11 @@ void SPR_AdjustSize( float *x, float *y, float *w, float *h )
+ 	if( refState.width == clgame.scrInfo.iWidth && refState.height == clgame.scrInfo.iHeight )
+ 		return;
+ 
+-	// In VR mode the graphics needs to be scaled down on the center to be visible
++	// In VR the game's 2D screen is a window straight ahead, small enough to read without turning the head
+ 	bool isNotFullscreen = (*x > 0) || (*y > 0) || (*w < clgame.scrInfo.iWidth) || (*h < clgame.scrInfo.iHeight);
+-	if ((Cvar_VariableValue("vr_gamemode") > 0) && isNotFullscreen)
++	if (vr_hud.playing && isNotFullscreen)
+ 	{
+-		float scale = 0.25f;
++		const float scale = vr_hud.scale;
+ 		float offset = (1 - scale) / 2.0f;
+ 		*x = *x * scale + clgame.scrInfo.iWidth * offset;
+ 		*y = *y * scale + clgame.scrInfo.iHeight * offset;
+@@ -314,6 +345,8 @@ void SPR_AdjustSize( float *x, float *y, float *w, float *h )
+ 	*y *= yscale;
+ 	*w *= xscale;
+ 	*h *= yscale;
++	if (vr_hud.playing && isNotFullscreen)
++		*x += vr_hud.shift;
+ }
+ 
+ static void SPR_AdjustTexCoords( int texnum, float width, float height, float *s1, float *t1, float *s2, float *t2 )
+@@ -2047,6 +2080,7 @@ void GAME_EXPORT pfnDrawConsoleStringLen( const char *pText, int *length, int *h
+ {
+ 	cl_font_t *font = Con_GetFont( con_fontsize.value );
+ 
++	font = &cls.creditsFont; // the one CL_DrawString uses
+ 	if( height ) *height = font->charHeight;
+ 	CL_DrawStringLen( font, pText, length, NULL, FONT_DRAW_UTF8 | FONT_DRAW_HUD );
+ }
+@@ -2436,7 +2470,7 @@ static int GAME_EXPORT CL_FindModelIndex( const char *m )
+ 	Q_strncpy( filepath, m, sizeof( filepath ));
+ 	COM_FixSlashes( filepath );
+ 
+-	for( i = 0; i < ARRAYSIZE(cl.models); i++ )
++	for( i = 0; i < ARRAYSIZE(cl.models) - 1; i++ )
+ 	{
+ 		if( !cl.models[i+1] )
+ 			continue;
+diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_main.c b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
+index 4502afc6..1ac8c06b 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/cl_main.c
++++ b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
+@@ -97,7 +97,7 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
+ static CVAR_DEFINE_AUTO( bottomcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTERABLE, "player bottom color" );
+ CVAR_DEFINE_AUTO( rate, "25000", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTERABLE, "player network rate" );
+ 
+-static CVAR_DEFINE_AUTO( cl_ticket_generator, "revemu2013", FCVAR_ARCHIVE, "you wouldn't steal a car" );
++static CVAR_DEFINE_AUTO( cl_ticket_generator, "null", FCVAR_READ_ONLY, "this build has no Steam sign-in and doesn't fake one" );
+ 
+ 
+ client_t		cl;
+@@ -1007,47 +1007,13 @@ static void CL_GetCDKey( char *protinfo, size_t protinfosize )
+ 
+ static void CL_WriteSteamTicket( sizebuf_t *send )
+ {
+-	const char *s;
+-	uint32_t crc;
+-	char buf[768] = { 0 }; // setti and steamemu return 768
+-	size_t i = sizeof( buf );
+-
+-	if( !Q_strcmp( cl_ticket_generator.string, "null" ))
+-	{
+-		MSG_WriteBytes( send, buf, 512 ); // specifically 512 bytes of zeros
+-		return;
+-	}
+-
+-	//if( !Q_strcmp( cl_ticket_generator.string, "steam" )
+-	//{
+-	//	i = SteamBroker_InitiateGameConnection( buf, sizeof( buf ));
+-	//	MSG_WriteBytes( send, buf, i );
+-	//	return;
+-	//}
+-
+-	s = ID_GetMD5();
+-	CRC32_Init( &crc );
+-	CRC32_ProcessBuffer( &crc, s, Q_strlen( s ));
+-	crc = CRC32_Final( crc );
+-
+-	if( !Q_stricmp( cl_ticket_generator.string, "revemu2013" ))
+-		i = GenerateRevEmu2013( buf, crc );
+-	else if( !Q_stricmp( cl_ticket_generator.string, "sc2009" ))
+-		i = GenerateSC2009( buf, crc );
+-	else if( !Q_stricmp( cl_ticket_generator.string, "oldrevemu" ))
+-		i = GenerateOldRevEmu( buf, crc );
+-	else if( !Q_stricmp( cl_ticket_generator.string, "steamemu" ))
+-		i = GenerateSteamEmu( buf, crc );
+-	else if( !Q_stricmp( cl_ticket_generator.string, "revemu" ))
+-		i = GenerateRevEmu( buf, crc );
+-	else if( !Q_stricmp( cl_ticket_generator.string, "setti" ))
+-		i = GenerateSetti( buf );
+-	else if( !Q_stricmp( cl_ticket_generator.string, "avsmp" ))
+-		i = GenerateAVSMP( buf, crc, true );
+-	else
+-		Con_Printf( "%s: unknown generator %s, supported are: null, revemu2003, sc2009, oldrevemu, steamemu, revemu, setti, avsmp\n", __func__, cl_ticket_generator.string );
++	// An empty ticket. A server that checks with Steam turns it down, and should: real sign-in
++	// needs the Steamworks library, and the made-up tickets this engine knows aren't sign-in.
++	// A server with sv_lan 1 doesn't check.
++	const char buf[512] = { 0 };
+ 
+-	MSG_WriteBytes( send, buf, i );
++	MSG_WriteBytes( send, buf, sizeof( buf ));
++	Con_Printf( "No Steam sign-in: only servers that don't ask for it will accept this\n" );
+ }
+ 
+ /*
+@@ -3173,11 +3139,6 @@ qboolean CL_PrecacheResources( void )
+ 		break;
+ 	}
+ 
+-	// Preload VR models
+-	cl.models[MAX_MODELS + 1] = Mod_ForName("models/v_hand.mdl", true, true);
+-	cl.models[MAX_MODELS + 2] = Mod_ForName("models/v_shield_r.mdl", true, true);
+-	cl.models[MAX_MODELS + 3] = Mod_ForName("models/v_elite_l.mdl", true, true);
+-
+ 	// then we set up all the world submodels
+ 	for( pRes = cl.resourcesonhand.pNext; pRes && pRes != &cl.resourcesonhand; pRes = pRes->pNext )
+ 	{
+diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_view.c b/3rdparty/xash3d-fwgs/engine/client/cl_view.c
+index b5250b06..c41a6bb4 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/cl_view.c
++++ b/3rdparty/xash3d-fwgs/engine/client/cl_view.c
+@@ -524,6 +524,55 @@ static void R_ShowTree( void )
+ 	Con_NPrintf( 0, "max recursion %d\n", world.max_recursion );
+ }
+ 
++/*
++==================
++V_DrawVignette
++
++Darkens the edges of the view while the player flies (vr_vignette 1). Straight ahead of each eye, so the
++two circles meet.
++==================
++*/
++static void V_DrawVignette( void )
++{
++	static int texture;
++	const float f = Cvar_VariableValue( "vr_vignette_amount" );
++	float x, y, w = refState.width, h = refState.height;
++
++	if( Cvar_VariableValue( "vr_vignette" ) <= 0.5f || Cvar_VariableValue( "vr_gamemode" ) <= 0.5f || f <= 0.52f )
++		return;
++
++	if( !texture )
++	{
++		static byte pixels[256][256][4]; // black, clear in the middle
++
++		for( int i = 0; i < 256; i++ )
++		{
++			for( int j = 0; j < 256; j++ )
++			{
++				const float r = sqrt(( i - 127.5f ) * ( i - 127.5f ) + ( j - 127.5f ) * ( j - 127.5f )) / 256.0f;
++				const float t = bound( 0.0f, ( r - 0.15f ) / 0.13f, 1.0f );
++				pixels[i][j][3] = (byte)( t * t * ( 3.0f - 2.0f * t ) * 255.0f );
++			}
++		}
++		texture = ref.dllFuncs.GL_CreateTexture( "*vr_vignette", 256, 256, pixels, TF_HAS_ALPHA|TF_NOMIPMAP|TF_CLAMP );
++	}
++
++	x = -w * 0.25f;
++	y = -h * 0.25f;
++#ifdef XASH_STEAM_FRAME
++	// the renderer moves anything covering the screen onto the eye's whole picture: take that back
++	const ref_frame_eye_t *eye = (const ref_frame_eye_t *)Frame_EyePtr();
++	if( eye->stereo )
++	{
++		x -= ( eye->left + eye->right ) / ( eye->right - eye->left ) * w * 0.5f;
++		y += ( eye->down + eye->up ) / ( eye->up - eye->down ) * h * 0.5f;
++	}
++#endif
++	ref.dllFuncs.GL_SetRenderMode( kRenderTransTexture );
++	ref.dllFuncs.Color4ub( 255, 255, 255, 255 );
++	ref.dllFuncs.R_DrawStretchPic( x, y, w * 1.5f, h * 1.5f, 1.0f - f, 1.0f - f, f, f, texture );
++}
++
+ /*
+ ==================
+ V_PostRender
+@@ -537,17 +586,7 @@ void V_PostRender( void )
+ 	ref.dllFuncs.R_AllowFog( false );
+ 	ref.dllFuncs.R_Set2DMode( true );
+ 
+-	// VR vignette
+-	float f = Cvar_VariableValue("vr_vignette_amount");
+-	if ((Cvar_VariableValue("vr_vignette") > 0.5f) && (f > 0.5f)) {
+-		static int vignette = -1;
+-		if (vignette == -1)
+-			vignette = ref.dllFuncs.GL_LoadTexture("sprites/vignette.png", NULL, 0, TF_NEAREST|TF_NOMIPMAP|TF_CLAMP);
+-		int w = clgame.scrInfo.iWidth * 2;
+-		int h = clgame.scrInfo.iHeight * 2;
+-		ref.dllFuncs.GL_Bind( 0, vignette );
+-		ref.dllFuncs.R_DrawStretchPic( 0, 0, w, h, (1 - f), (1 - f), f, f, vignette );
+-	}
++	V_DrawVignette();
+ 
+ 	if( cls.state == ca_active && cls.signon == SIGNONS && cls.scrshot_action != scrshot_mapshot )
+ 	{
+@@ -570,6 +609,7 @@ void V_PostRender( void )
+ 			}
+ 		}
+ #endif
++		SPR_StartVRHud();
+ 		SCR_TileClear();
+ 		CL_DrawHUD( CL_ACTIVE );
+ 		VGui_Paint();
+diff --git a/3rdparty/xash3d-fwgs/engine/client/client.h b/3rdparty/xash3d-fwgs/engine/client/client.h
+index b9b5217f..49339d0d 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/client.h
++++ b/3rdparty/xash3d-fwgs/engine/client/client.h
+@@ -835,6 +835,7 @@ void NetAPI_CancelAllRequests( void );
+ model_t *CL_LoadClientSprite( const char *filename );
+ model_t *CL_LoadModel( const char *modelname, int *index );
+ HSPRITE pfnSPR_LoadExt( const char *szPicName, uint texFlags );
++void SPR_StartVRHud( void );
+ void SPR_AdjustSize( float *x, float *y, float *w, float *h );
+ int CL_GetScreenInfo( SCREENINFO *pscrinfo );
+ pmtrace_t *PM_CL_TraceLine( float *start, float *end, int flags, int usehull, int ignore_pe );
+diff --git a/3rdparty/xash3d-fwgs/engine/client/ref_common.c b/3rdparty/xash3d-fwgs/engine/client/ref_common.c
+index 87a4cac2..0a97ab15 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/ref_common.c
++++ b/3rdparty/xash3d-fwgs/engine/client/ref_common.c
+@@ -730,7 +730,11 @@ qboolean R_Init( void )
+ 	requested_cmdline[0] = 0;
+ 	requested_cvar[0] = 0;
+ 
++#ifdef XASH_STEAM_FRAME
++	success = R_LoadRenderer( "gl" ); // the Frame build only has desktop GL
++#else
+ 	success = R_LoadRenderer( "gles3compat" ); //VR always uses GLESv3
++#endif
+ 	if( !success && Sys_GetParmFromCmdLine( "-ref", requested_cmdline ))
+ 		success = R_LoadRenderer( requested_cmdline );
+ 
+diff --git a/3rdparty/xash3d-fwgs/engine/common/common.h b/3rdparty/xash3d-fwgs/engine/common/common.h
+index d5132ca9..0a3621fe 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/common.h
++++ b/3rdparty/xash3d-fwgs/engine/common/common.h
+@@ -577,7 +577,6 @@ void Host_VRCursor( bool cursorActive, float x, float y, vec2_t cursor );
+ void Host_VRCustomCommand( char* action );
+ void Host_VRHaptics( bool rightHanded, vec3_t weaponAngles );
+ bool Host_VRMenuInput( bool cursorActive, bool gameMode, bool swapped, int lbuttons, int rbuttons, vec2_t cursor );
+-void Host_VRMotionControls( bool zoomed, bool superzoomed, bool motionActive, vec3_t hmdAngles, vec3_t handPosition, vec3_t hmdPosition, vec3_t weaponPosition );
+ void Host_VRMovementEntity( bool zoomed, vec3_t handPosition, vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponPosition );
+ void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponAngles, float thumbstickX, float thumbstickY );
+ void Host_VRRotations( bool zoomed, vec3_t handAngles, vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponAngles, float thumbstickX, float thumbstickY );
+diff --git a/3rdparty/xash3d-fwgs/engine/common/host_vr.c b/3rdparty/xash3d-fwgs/engine/common/host_vr.c
+index 1086c788..9f25398a 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/host_vr.c
++++ b/3rdparty/xash3d-fwgs/engine/common/host_vr.c
+@@ -15,6 +15,7 @@ GNU General Public License for more details.
+ 
+ #if !XASH_WIN32
+ #include <unistd.h> // fork
++#include <sys/time.h>
+ #include <stdbool.h>
+ #include <VrBase.h>
+ #include <VrInput.h>
+@@ -95,19 +96,19 @@ CVAR_DEFINE_AUTO( vr_zoom_by_motion, "0", FCVAR_MOVEVARS, "Flag if the scene zoo
+ CVAR_DEFINE_AUTO( vr_6dof, "1", FCVAR_ARCHIVE, "Use 6DoF world tracking" );
+ CVAR_DEFINE_AUTO( vr_arm_length, "3", FCVAR_ARCHIVE, "Arm length constant" );
+ CVAR_DEFINE_AUTO( vr_button_alt, "vr_button_x", FCVAR_ARCHIVE, "Button to active alternative mapping" );
+-CVAR_DEFINE_AUTO( vr_button_a, "+duck", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_b, "+jump", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_x, "drop", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_y, "+vr_scoreboard", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_a, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_b, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_x, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_y, "+showscores", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_grip_left, "+voicerecord", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_thumbstick_press_left, "exec touch/cmd/cmd", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_trigger_left, "+use;buy", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_grip_right, "+reload", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_thumbstick_dup_right, "+vr_weapon_prev", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_thumbstick_ddown_right, "+vr_weapon_next", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_thumbstick_press_left, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_trigger_left, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_grip_right, "+attack2", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_thumbstick_dup_right, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_thumbstick_ddown_right, "", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_thumbstick_dleft_right, "+vr_left", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_thumbstick_dright_right, "+vr_right", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_thumbstick_press_right, "+attack2", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_thumbstick_press_right, "", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_trigger_right, "+attack", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_a_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_b_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
+@@ -115,19 +116,22 @@ CVAR_DEFINE_AUTO( vr_button_x_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_y_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_grip_left_alt, "+voicerecord", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_thumbstick_press_left_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_trigger_left_alt, "impulse 201", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_grip_right_alt, "nightvision;toggle_light", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_thumbstick_dup_right_alt, "+vr_weapon_prev", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_thumbstick_ddown_right_alt, "+vr_weapon_next", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_trigger_left_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_grip_right_alt, "+attack2", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_thumbstick_dup_right_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_thumbstick_ddown_right_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_thumbstick_dleft_right_alt, "+vr_left", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_button_thumbstick_dright_right_alt, "+vr_right", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_thumbstick_press_right_alt, "touch_hide say;touch_hide say2;messagemode", FCVAR_ARCHIVE, "Controller mapping" );
+-CVAR_DEFINE_AUTO( vr_button_trigger_right_alt, "drop", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_thumbstick_press_right_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
++CVAR_DEFINE_AUTO( vr_button_trigger_right_alt, "+attack", FCVAR_ARCHIVE, "Controller mapping" );
+ CVAR_DEFINE_AUTO( vr_haptics_enable, "1", FCVAR_ARCHIVE, "Flag if haptics are enabled" );
+-CVAR_DEFINE_AUTO( vr_motion_activation, "3", FCVAR_ARCHIVE, "0=disable, 1=using use button, 2=stretch arm, 3=both" );
++CVAR_DEFINE_AUTO( vr_motion_activation, "0", FCVAR_ARCHIVE, "0=disable, 1=using use button, 2=stretch arm, 3=both" );
+ CVAR_DEFINE_AUTO( vr_thumbstick_deadzone_left, "0.15", FCVAR_ARCHIVE, "Deadzone of thumbstick to filter drift" );
+ CVAR_DEFINE_AUTO( vr_thumbstick_deadzone_right, "0.8", FCVAR_ARCHIVE, "Deadzone of thumbstick to filter drift" );
+ CVAR_DEFINE_AUTO( vr_thumbstick_swap, "0", FCVAR_ARCHIVE, "1=swap thumbsticks (left/right)" );
++CVAR_DEFINE_AUTO( vr_hud_size, "0.5", FCVAR_ARCHIVE, "how much of the view the scores and messages use" );
++CVAR_DEFINE_AUTO( vr_hud_distance, "3", FCVAR_ARCHIVE, "how many metres away the scores and messages are" );
++CVAR_DEFINE_AUTO( vr_throw_arm, "0", FCVAR_ARCHIVE, "0=throw at once along the hand, 1=swing the arm and let go of the button" );
+ CVAR_DEFINE_AUTO( vr_turn_angle, "45", FCVAR_ARCHIVE, "Angle to rotate by a thumbstick" );
+ CVAR_DEFINE_AUTO( vr_turn_type, "0", FCVAR_ARCHIVE, "0 = snap turn, 1 = smooth turn" );
+ CVAR_DEFINE_AUTO( vr_msaa, "0", FCVAR_ARCHIVE, "Game rendering subpixel rendering" );
+@@ -149,6 +153,8 @@ vec2_t vr_input = {};
+ bool vr_ducked = false;
+ extern bool sdl_keyboard_requested;
+ 
++static void Host_VRArmThrow( const vec3_t position );
++
+ void Host_VRInit( void )
+ {
+ 	Cvar_RegisterVariable( &vr_camera_x );
+@@ -194,6 +200,9 @@ void Host_VRInit( void )
+ 	Cvar_RegisterVariable( &vr_thumbstick_deadzone_left );
+ 	Cvar_RegisterVariable( &vr_thumbstick_deadzone_right );
+ 	Cvar_RegisterVariable( &vr_thumbstick_swap );
++	Cvar_RegisterVariable( &vr_hud_size );
++	Cvar_RegisterVariable( &vr_hud_distance );
++	Cvar_RegisterVariable( &vr_throw_arm );
+ 	Cvar_RegisterVariable( &vr_turn_angle );
+ 	Cvar_RegisterVariable( &vr_turn_type );
+ 	Cvar_RegisterVariable( &vr_weapon_anim );
+@@ -262,7 +271,7 @@ void Host_VRInit( void )
+ 	// The screen size comes from the headset, so OpenXR has to be up before the video mode is set
+ 	VR_SetPlatformFLag( VR_PLATFORM_VIEWPORT_SQUARE, true );
+ 	VR_SetConfigFloat( VR_CONFIG_CANVAS_ASPECT, 4.0f / 3.0f );
+-	VR_Init( NULL, "Counter-Strike VR", 1 );
++	VR_Init( NULL, "Ricochet VR", 1 );
+ #endif
+ }
+ 
+@@ -319,7 +328,7 @@ void Host_VRClientFrame( void )
+ void Host_VRInputFrame( void )
+ {
+ 	// Get VR input
+-	bool rightHanded = Cvar_VariableValue("cl_righthand") > 0;
++	bool rightHanded = Cvar_VariableValue("vr_righthand") > 0;
+ 	int primaryController = rightHanded ? 1 : 0;
+ 	int secondaryController = rightHanded ? 0 : 1;
+ 	XrPosef hmd = VR_GetView(0);
+@@ -373,7 +382,7 @@ void Host_VRInputFrame( void )
+ #ifndef XASH_STEAM_FRAME // done for each eye in V_PostRender
+ 		Host_VRWeaponCrosshair(zoomed && !zoomfix);
+ #endif
+-		Host_VRMotionControls(zoomed, superzoomed, handActive, hmdAngles, handPosition, hmdPosition, weaponPosition);
++		Host_VRArmThrow(weaponPosition);
+ 		Host_VRMovementPlayer(hmdAngles, hmdPosition, weaponAngles, left.x, left.y);
+ 		Host_VRMovementEntity(zoomed && !zoomfix, handPosition, hmdAngles, hmdPosition, weaponPosition);
+ 		Host_VRRotations(zoomed && !zoomfix, handAngles, hmdAngles, hmdPosition, weaponAngles, right.x, right.y);
+@@ -427,13 +436,6 @@ bool Host_VRAdjustInput( vec3_t handAngles, vec3_t handPosition, vec3_t hmdAngle
+ 	}
+ 	Cvar_SetValue("vr_hand_active", handActive ? 1 : 0);
+ 
+-	// Change weapon angles if throwing a grenade
+-	if (Cvar_VariableValue("vr_weapon_throw_active") > 0.5f) {
+-		weaponAngles[PITCH] = Cvar_VariableValue("vr_weapon_throw_pitch");
+-		weaponAngles[YAW] = Cvar_VariableValue("vr_weapon_throw_yaw");
+-		weaponAngles[ROLL] = 0;
+-	}
+-
+ 	// Spectator behavior
+ 	if (Cvar_VariableValue("vr_spectator") > 0.5f) {
+ 		bool freecam = fabs(Cvar_VariableValue("vr_spectator") - 3) < 0.1f;
+@@ -600,14 +602,12 @@ bool Host_VRConfig()
+ 	IN_VRSetDeadzone(Cvar_VariableValue("vr_thumbstick_deadzone_right"));
+ 	IN_VRSetSwapThumbsticks(Cvar_VariableValue("vr_thumbstick_swap") > 0.5);
+ 
+-	// Use separate right hand CVAR to not let servers overwrite it
+-	Cvar_LazySet("cl_righthand", Cvar_VariableValue("vr_righthand"));
+-
+ 	// Ensure VR compatible layout is used
+ 	Cvar_LazySet("con_fontscale", gameMode ? 1.5f : 1.0f);
+-	Cvar_LazySet("hud_scale", 2);
++	Cvar_LazySet("hud_scale", 640); // the width of the screen the game thinks it draws on
++	Cvar_LazySet("con_notifytime", 0);
++	Cvar_LazySet("hud_fontscale", 1.3f);
+ 	Cvar_LazySet("touch_enable", 0);
+-	Cvar_LazySet("xhair_enable", 1);
+ 
+ 	// Ensure voice input is enabled
+ 	Cvar_LazySet("sv_voicequality", 5);
+@@ -622,7 +622,7 @@ void Host_VRCursor( bool cursorActive, float x, float y, vec2_t cursor )
+ #ifdef XASH_STEAM_FRAME
+ 	// Where the controller's ray meets the menu
+ 	float u, v;
+-	Frame_MenuCursor(IN_VRGetPose(Cvar_VariableValue("cl_righthand") > 0 ? 1 : 0), &u, &v);
++	Frame_MenuCursor(IN_VRGetPose(Cvar_VariableValue("vr_righthand") > 0 ? 1 : 0), &u, &v);
+ 	cursor[0] = u * refState.width;
+ 	cursor[1] = v * refState.height;
+ 	VR_SetConfig(VR_CONFIG_MOUSE_X, cursor[0] - 6);
+@@ -648,9 +648,103 @@ void Host_VRCursor( bool cursorActive, float x, float y, vec2_t cursor )
+ 	VR_SetConfig(VR_CONFIG_MOUSE_SIZE, cursorActive ? 8 : 0);
+ }
+ 
++/*
++Throwing with the arm (vr_throw_arm 1). Holding the button holds the disc, and letting go in a swing
++throws it the way the hand was moving. The game takes one direction for its own fixed disc speed, so
++only the direction comes from the swing. Letting go with the hand still keeps the disc.
++*/
++#define THROW_SAMPLES 64
++#define THROW_LOOKBACK 0.15f   // the hand is often slowing down already when the finger lets go
++#define THROW_WINDOW 0.04f     // measured over this long, so that tracking noise doesn't count
++#define THROW_SPEED 1.2f       // metres a second, level
++#define THROW_HOLD 0.1f        // long enough for a command to carry it at any frame rate
++
++static struct {
++	double time[THROW_SAMPLES];
++	vec3_t position[THROW_SAMPLES];
++	int count;
++	const char* held;     // attack or attack2 while the button is down
++	const char* released; // set for one frame when it comes up
++	const char* sent;     // pressed for the game until this time
++	double until;
++} arm;
++
++static float vr_last_weapon_yaw = 0; // the tracked yaw behind the current vr_player_yaw
++
++static bool Host_VRThrowButton( const char* action )
++{
++	const char* button = NULL;
++	if (strcmp(action + 1, "attack\n") == 0) button = "attack";
++	else if (strcmp(action + 1, "attack2\n") == 0) button = "attack2";
++	if (!button) return false;
++
++	if (action[0] == '-' && arm.held == button) {
++		arm.held = NULL;
++		arm.released = button;
++		return true;
++	}
++	// Spectators change their view with these, and the dead respawn
++	if (action[0] == '+' && Cvar_VariableValue("vr_throw_arm") > 0.5f &&
++		Cvar_VariableValue("vr_spectator") < 0.5f && cl.local.health > 0) {
++		arm.held = button;
++		return true;
++	}
++	return false;
++}
++
++static void Host_VRArmThrow( const vec3_t position )
++{
++	const double now = host.realtime;
++	int i, j;
++
++	arm.time[arm.count % THROW_SAMPLES] = now;
++	VectorCopy(position, arm.position[arm.count % THROW_SAMPLES]);
++	arm.count++;
++
++	if (arm.sent && now >= arm.until) {
++		Cbuf_AddTextf("-%s\n", arm.sent);
++		arm.sent = NULL;
++		Cvar_SetValue("vr_weapon_throw_active", 0);
++	}
++
++	if (arm.released && !arm.sent) {
++		const int first = Q_max(0, arm.count - THROW_SAMPLES);
++		float best = 0, x = 0, z = 0;
++
++		// The fastest stretch just before the button came up
++		for (i = arm.count - 1; i > first && now - arm.time[i % THROW_SAMPLES] < THROW_LOOKBACK; i--) {
++			const int end = i % THROW_SAMPLES;
++			for (j = i - 1; j > first && arm.time[end] - arm.time[j % THROW_SAMPLES] < THROW_WINDOW; j--);
++			const int start = j % THROW_SAMPLES;
++			const float span = arm.time[end] - arm.time[start];
++			if (span < THROW_WINDOW * 0.5f || span > THROW_WINDOW * 4.0f) continue;
++
++			const float dx = (arm.position[end][0] - arm.position[start][0]) / span;
++			const float dz = (arm.position[end][2] - arm.position[start][2]) / span;
++			const float speed = sqrt(dx * dx + dz * dz);
++			if (speed > best) {
++				best = speed;
++				x = dx;
++				z = dz;
++			}
++		}
++
++		if (best > THROW_SPEED) {
++			const float turn = Cvar_VariableValue("vr_player_yaw") - vr_last_weapon_yaw;
++			Cvar_SetValue("vr_weapon_throw_yaw", RAD2DEG(atan2(-x, -z)) + turn);
++			Cvar_SetValue("vr_weapon_throw_active", 1);
++			Cbuf_AddTextf("+%s\n", arm.released);
++			arm.sent = arm.released;
++			arm.until = now + THROW_HOLD;
++		}
++	}
++	arm.released = NULL;
++}
++
+ void Host_VRCustomCommand( char* action )
+ {
+ 	static bool attackTriggered = false;
++	if (Host_VRThrowButton(action)) return;
+ 	if (strcmp(action, "+vr_left\n") == 0) vr_input[0] = -1;
+ 	else if (strcmp(action, "-vr_left\n") == 0) vr_input[0] = 0;
+ 	else if (strcmp(action, "+vr_right\n") == 0) vr_input[0] = 1;
+@@ -683,10 +777,6 @@ void Host_VRCustomCommand( char* action )
+ 	} else if (strcmp(action, "-duck\n") == 0) {
+ 		Cbuf_AddText( action );
+ 		vr_ducked = false;
+-	} else if (strcmp(action, "+vr_scoreboard\n") == 0) {
+-		Cbuf_AddText( "showscoreboard2 0.213333 0.835556 0.213333 0.835556 0 0 0 128\n" );
+-	} else if (strcmp(action, "-vr_scoreboard\n") == 0) {
+-		Cbuf_AddText( "hidescoreboard2\n" );
+ 	} else {
+ 		Cbuf_AddText( action );
+ 	}
+@@ -723,7 +813,7 @@ void Host_VRHaptics( bool rightHanded, vec3_t weaponAngles )
+ 
+ 	// Damage haptics
+ 	static int lastHealth = 0;
+-	if ((lastHealth > cl.local.health) || (VectorDistance(currentPos, lastPos) > scale)) {
++	if ((lastHealth > cl.local.health) || (VectorDistance(currentPos, lastPos) > scale * 2.0f + 2500.0f * host.frametime)) {
+ 		int damage = lastHealth - cl.local.health;
+ 		float duration = (float)(damage) / 50.0f;
+ 		IN_VR_Vibrate(duration, 0, 100);
+@@ -821,153 +911,6 @@ bool Host_VRMenuInput( bool cursorActive, bool gameMode, bool swapped, int lbutt
+ 	return pressedInUI;
+ }
+ 
+-void Host_VRMotionControls( bool zoomed, bool superzoomed, bool motionActive, vec3_t hmdAngles, vec3_t handPosition, vec3_t hmdPosition, vec3_t weaponPosition)
+-{
+-	// Get information
+-	static float lastLen = 0;
+-	static float lastSpeed = 0;
+-	static char lastWeapon[64];
+-	float hmdYaw = DEG2RAD(hmdAngles[YAW]);
+-	float handDX = hmdPosition[0] - handPosition[0];
+-	float handDY = hmdPosition[2] - handPosition[2];
+-	float forwardHand = handDX * sin(hmdYaw) + handDY * cos(hmdYaw);
+-	float weaponDX = hmdPosition[0] - weaponPosition[0];
+-	float weaponDY = hmdPosition[2] - weaponPosition[2];
+-	float weaponDZ = hmdPosition[1] - weaponPosition[1];
+-	float lenWeapon = fabs(weaponPosition[0]) + fabs(weaponPosition[2]);
+-	float forwardWeapon = weaponDX * sin(hmdYaw) + weaponDY * cos(hmdYaw);
+-#ifdef XASH_STEAM_FRAME
+-	// The limits below were tuned for one 72 Hz frame, so work from the real speed
+-	float speed = fabs(lastLen - lenWeapon) / Q_max(host.frametime, 0.001f) / (72.0f * 72.0f);
+-#else
+-	float speed = fabs(lastLen - lenWeapon) / (float)VR_GetRefreshRate();
+-#endif
+-	float limit = Cvar_VariableValue("vr_arm_length") * 0.1f + 0.3f;
+-	const char* weapon = Cvar_VariableString("vr_weapon_pivot_name");
+-
+-	//Hand use action
+-	static bool lastUse = false;
+-	static const char* prefixShield = "models/shield/v_";
+-	bool hasDual = strcmp(weapon, "models/v_elite.mdl") == 0;
+-	bool hasShield = strncmp(weapon, prefixShield, strlen(prefixShield)) == 0;
+-	bool armStretching = Cvar_VariableValue("vr_motion_activation") > 1.5f;
+-	bool use = (forwardHand > limit * 1.1f) && !hasShield && !hasDual && armStretching;
+-	if (lastUse != use) {
+-		Cbuf_AddText( use ? "+use\n" : "-use\n" );
+-		lastUse = use;
+-	}
+-	Cvar_SetValue("vr_hand_stretch", (forwardHand > limit) && !hasShield && !hasDual ? 1 : 0);
+-
+-	//Knife attack
+-	if ((strcmp(weapon, "models/v_knife.mdl") == 0) || (strcmp(weapon, "models/shield/v_shield_knife.mdl") == 0)) {
+-		static bool attackStarted = false;
+-		static bool lastFastAttack = false;
+-		static bool lastSlowAttack = false;
+-		if (lastSpeed > speed) {
+-			attackStarted = true;
+-		}
+-		bool fastAttack = attackStarted && (forwardWeapon > limit * 0.5f) && (speed > 0.0002f) && !hasShield;
+-		bool slowAttack = attackStarted && (forwardWeapon > limit * 0.5f) && (speed > 0.0001f) && !fastAttack;
+-
+-		if (fastAttack != lastFastAttack) {
+-			Cvar_SetValue("vr_weapon_anim", 0);
+-			Cbuf_AddText( fastAttack ? "+attack2\n" : "-attack2\n" );
+-			lastFastAttack = fastAttack;
+-		}
+-		if (slowAttack != lastSlowAttack) {
+-			Cvar_SetValue("vr_weapon_anim", 0);
+-			Cbuf_AddText( slowAttack ? "+attack\n" : "-attack\n" );
+-			lastSlowAttack = slowAttack;
+-		}
+-		if (fastAttack || slowAttack) {
+-			Cvar_LazySet("vr_weapon_anim", 0);
+-		} else {
+-			Cvar_LazySet("vr_weapon_anim", 1);
+-			attackStarted = false;
+-		}
+-		Cvar_LazySet("vr_weapon_throw_active", 0);
+-	}
+-	//Grenade throwing
+-	else if ((strcmp(weapon, "models/v_flashbang.mdl") == 0) ||
+-			 (strcmp(weapon, "models/v_hegrenade.mdl") == 0) ||
+-			 (strcmp(weapon, "models/v_smokegrenade.mdl") == 0) ||
+-			 (strcmp(weapon, "models/shield/v_shield_flashbang.mdl") == 0) ||
+-			 (strcmp(weapon, "models/shield/v_shield_hegrenade.mdl") == 0) ||
+-			 (strcmp(weapon, "models/shield/v_shield_smokegrenade.mdl") == 0)) {
+-
+-		static float startDX = 0;
+-		static float startDY = 0;
+-		static float startDZ = 0;
+-		float dirX = weaponDX - startDX;
+-		float dirY = weaponDY - startDY;
+-		float dirZ = weaponDZ - startDZ;
+-
+-		static bool lastThrowing = false;
+-		bool throwing = speed > 0.00035f;
+-		if (throwing) {
+-			float dir = sqrt(dirX * dirX + dirY * dirY);
+-			Cvar_LazySet("vr_weapon_throw_active", 1);
+-			Cvar_SetValue("vr_weapon_throw_pitch", RAD2DEG(sin(dirZ / dir)));
+-			Cvar_SetValue("vr_weapon_throw_yaw", RAD2DEG(atan2(dirX, dirY)));
+-		} else if (speed < 0.0001f) {
+-			Cvar_LazySet("vr_weapon_throw_active", 0);
+-			startDX = weaponDX;
+-			startDY = weaponDY;
+-			startDZ = weaponDZ;
+-		}
+-		if (lastThrowing) {
+-			float diff = hmdAngles[YAW] - Cvar_VariableValue("vr_weapon_throw_yaw");
+-			while (diff > 180) diff -= 360;
+-			while (diff <-180) diff += 360;
+-			//do not release the grenade when moving hand behind
+-			if (fabs(diff) > 100) {
+-				Cvar_LazySet("vr_weapon_throw_active", 0);
+-				throwing = true;
+-			}
+-		}
+-		if (throwing != lastThrowing) {
+-			Cbuf_AddText( throwing ? "+attack\n" : "-attack\n" );
+-			if (!throwing) {
+-				Cvar_LazySet("vr_weapon_anim", 0);
+-			}
+-			lastThrowing = throwing;
+-		}
+-	}
+-	//Weapon zoom by motion
+-	else if ((strcmp(weapon, "models/v_aug.mdl") == 0) ||
+-			(strcmp(weapon, "models/v_awp.mdl") == 0) ||
+-			(strcmp(weapon, "models/v_g3sg1.mdl") == 0) ||
+-			(strcmp(weapon, "models/v_scout.mdl") == 0) ||
+-			(strcmp(weapon, "models/v_sg550.mdl") == 0) ||
+-			(strcmp(weapon, "models/v_sg552.mdl") == 0)) {
+-		if (strcmp(weapon, lastWeapon) != 0) {
+-			Cvar_SetValue("vr_zoom_by_motion", 0);
+-		}
+-		static bool zoomRequested = false;
+-		if (zoomRequested) {
+-			Cbuf_AddText( "-attack2\n" );
+-			zoomRequested = false;
+-		} else if (motionActive && (!zoomed || superzoomed)) {
+-			Cbuf_AddText( "+attack2\n" );
+-			Cvar_SetValue("vr_zoom_by_motion", 1);
+-			zoomRequested = true;
+-		} else if (!motionActive && zoomed && (Cvar_VariableValue("vr_zoom_by_motion") > 0.5f)) {
+-			Cbuf_AddText( "+attack2\n" );
+-			zoomRequested = true;
+-		}
+-		Cvar_LazySet("vr_weapon_anim", 1);
+-		Cvar_LazySet("vr_weapon_throw_active", 0);
+-	} else {
+-		Cvar_LazySet("vr_weapon_anim", 1);
+-		Cvar_LazySet("vr_weapon_throw_active", 0);
+-	}
+-
+-	//Remember last status
+-	lastLen = lenWeapon;
+-	lastSpeed = speed;
+-	strcpy(lastWeapon, weapon);
+-}
+-
+ void Host_VRMovementEntity( bool zoomed, vec3_t handPosition, vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponPosition )
+ {
+ 	// Camera pushback
+@@ -1017,7 +960,8 @@ void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponA
+ 	currentPosition[0] = Cvar_VariableValue("vr_player_pos_x");
+ 	currentPosition[1] = Cvar_VariableValue("vr_player_pos_y");
+ 	currentPosition[2] = Cvar_VariableValue("vr_player_pos_z");
+-	if (VectorDistance(currentPosition, lastPosition) > scale) {
++	// Jump pads move the player fast, and a slow frame makes that a long step
++	if (VectorDistance(currentPosition, lastPosition) > scale * 2.0f + 2500.0f * host.frametime) {
+ 		Cvar_SetValue("vr_vignette_amount", 1);
+ 		VR_Recenter(VR_GetEngine());
+ 		reset = true;
+@@ -1030,7 +974,8 @@ void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponA
+ #else
+ 		const float frames72 = 1.0f;
+ #endif
+-		bool increase = VectorDistance(currentPosition, lastPosition) > scale * 0.1f * frames72;
++		// Only for flights off the pads. The original's walking is faster than the usual limit.
++		bool increase = cl.local.onground == -1 && VectorDistance(currentPosition, lastPosition) > scale * 0.1f * frames72;
+ 		float amount = Cvar_VariableValue("vr_vignette_amount");
+ 		if (increase)
+ 			amount = (amount + 1.0f) / 2.0f;
+@@ -1167,24 +1112,12 @@ void Host_VRRotations( bool zoomed, vec3_t handAngles, vec3_t hmdAngles, vec3_t
+ 	lastSnapTurnDown = snapTurnDown;
+ 	clgame.dllFuncs.pfnLookEvent( yaw, pitch );
+ 
+-	// Weapon changing
+-	bool weaponChangeDown = fabs(thumbstickY) > 0.5f;
+-	static bool lastWeaponChangeDown = false;
+-	if (weaponChangeDown && !lastWeaponChangeDown) {
+-		Cbuf_AddText( thumbstickY > 0 ? "invnext\n" : "invprev\n" );
+-		Cbuf_AddText( "+attack\n" );
+-	} else if (!weaponChangeDown && lastWeaponChangeDown) {
+-		Cbuf_AddText( "-attack\n" );
+-	}
+-	lastWeaponChangeDown = weaponChangeDown;
+-
+ 	// HMD view
+-	static float lastWeaponYaw = 0;
+-	hmdAngles[YAW] += Cvar_VariableValue("vr_player_yaw") - lastWeaponYaw;
++	hmdAngles[YAW] += Cvar_VariableValue("vr_player_yaw") - vr_last_weapon_yaw;
+ 	Cvar_SetValue("vr_hmd_pitch", hmdAngles[PITCH]);
+ 	Cvar_SetValue("vr_hmd_yaw", hmdAngles[YAW] + snapTurnStep);
+ 	Cvar_SetValue("vr_hmd_roll", hmdAngles[ROLL]);
+-	lastWeaponYaw = weaponAngles[YAW];
++	vr_last_weapon_yaw = weaponAngles[YAW];
+ }
+ 
+ bool Host_VRWeaponCalibration( float thumbstickX, float thumbstickY )
+@@ -1235,54 +1168,5 @@ bool Host_VRWeaponCalibration( float thumbstickX, float thumbstickY )
+ 
+ void Host_VRWeaponCrosshair( bool zoomed )
+ {
+-	// Get player position and direction
+-	vec3_t vecSrc, vecDir, vecEnd;
+-	vecDir[0] = Cvar_VariableValue("vr_player_dir_x");
+-	vecDir[1] = Cvar_VariableValue("vr_player_dir_y");
+-	vecDir[2] = Cvar_VariableValue("vr_player_dir_z");
+-	vecSrc[0] = Cvar_VariableValue("vr_player_pos_x");
+-	vecSrc[1] = Cvar_VariableValue("vr_player_pos_y");
+-	vecSrc[2] = Cvar_VariableValue("vr_player_pos_z");
+-
+-	// Set cross-hair position far away
+-	for (int j = 0; j < 3; j++) {
+-		vecEnd[j] = vecSrc[j] + 4096.0f * vecDir[j];
+-	}
+-
+-	// Test if there is a closer surface cross-hair should point to
+-	pmtrace_t trace = CL_TraceLine( vecSrc, vecEnd, PM_STUDIO_IGNORE );
+-	if( trace.fraction != 1.0f ) {
+-		for (int j = 0; j < 3; j++) {
+-			vecEnd[j] = trace.endpos[j];
+-		}
+-	}
+-
+-	// Decide if crosshair should be visible
+-	bool visible = !zoomed;
+-	const char* weapon = Cvar_VariableString("vr_weapon_pivot_name");
+-	if ((strcmp(weapon, "models/v_knife.mdl") == 0) ||
+-		(strcmp(weapon, "models/v_flashbang.mdl") == 0) ||
+-		(strcmp(weapon, "models/v_hegrenade.mdl") == 0) ||
+-		(strcmp(weapon, "models/v_smokegrenade.mdl") == 0) ||
+-		(strcmp(weapon, "models/shield/v_shield_knife.mdl") == 0) ||
+-		(strcmp(weapon, "models/shield/v_shield_flashbang.mdl") == 0) ||
+-		(strcmp(weapon, "models/shield/v_shield_hegrenade.mdl") == 0) ||
+-		(strcmp(weapon, "models/shield/v_shield_smokegrenade.mdl") == 0)) {
+-		visible = false;
+-	} else if ((strcmp(weapon, "models/v_aug.mdl") == 0) || (strcmp(weapon, "models/v_sg552.mdl") == 0)) {
+-		visible = true;
+-	}
+-
+-	// Convert the position into screen coordinates
+-	vec3_t screenPos = {};
+-	if (!zoomed) {
+-		TriWorldToScreen(vecEnd, screenPos);
+-	}
+-#ifdef XASH_STEAM_FRAME
+-	// The 2D screen is moved to sit straight ahead of each eye, and this position isn't
+-	screenPos[0] -= Frame_ScreenShift(0);
+-	screenPos[1] -= Frame_ScreenShift(1);
+-#endif
+-	Cvar_SetValue("vr_xhair_x", visible ? screenPos[0] : INT_MAX);
+-	Cvar_SetValue("vr_xhair_y", visible ? screenPos[1] : INT_MAX);
++	// The client draws a mark in the world where the disc will hit, since discs fly level
+ }
+diff --git a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c b/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
+index 31c0c65f..926ed64b 100644
+--- a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
++++ b/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
+@@ -37,7 +37,11 @@ double Platform_DoubleTime( void )
+ #if XASH_MESSAGEBOX == MSGBOX_SDL
+ void Platform_MessageBox( const char *title, const char *message, qboolean parentMainWindow )
+ {
++#ifdef XASH_STEAM_FRAME
++	fprintf( stderr, "%s: %s\n", title, message ); // nobody could see the box or close it in the headset
++#else
+ 	SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, title, message, parentMainWindow ? host.hWnd : NULL );
++#endif
+ }
+ #endif // XASH_MESSAGEBOX == MSGBOX_SDL
+ 
+diff --git a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c
+index fba766bf..8d4f2c62 100644
+--- a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c
++++ b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c
+@@ -42,21 +42,26 @@ static volatile bool wants_quit; // set from the SIGTERM handler too
+ static int current_pass, passes = 1;
+ static float symmetric_half; // radians
+ 
+-// CSVR_TEST=render,timing,dump=300,exit=40
++// RICOCHETVR_TEST=render,timing,dump=300,exit=40
++// RICOCHETVR_TEST_COMMANDS=200:bot add|260:dump pad gives console commands that many frames into the map,
++// and "dump NAME" saves both eyes as NAME_left.ppm and NAME_right.ppm
+ static struct
+ {
+ 	bool read, render, timing;
+ 	int dump, exit;
+ 	double start;
+-	int stereo_frames;
++	int stereo_frames, map_frames;
++	const char *commands;
++	char dump_name[32];
+ } test;
+ 
+ static void Test_Read( void )
+ {
+-	const char *env = getenv( "CSVR_TEST" ), *p;
++	const char *env = getenv( "RICOCHETVR_TEST" ), *p;
+ 
+ 	test.read = true;
+ 	test.start = Sys_DoubleTime();
++	test.commands = getenv( "RICOCHETVR_TEST_COMMANDS" );
+ 	if( !env ) return;
+ 	test.render = strstr( env, "render" ) != NULL;
+ 	test.timing = strstr( env, "timing" ) != NULL;
+@@ -65,6 +70,31 @@ static void Test_Read( void )
+ 	Frame_Log( "test options: %s", env );
+ }
+ 
++static void Test_Commands( void )
++{
++	if( !test.commands || cls.state != ca_active || cls.signon != SIGNONS )
++		return;
++	test.map_frames++;
++	while( *test.commands && atoi( test.commands ) <= test.map_frames )
++	{
++		const char *text = strchr( test.commands, ':' );
++		const size_t length = text ? strcspn( ++text, "|" ) : 0;
++		char line[256];
++
++		if( !text ) { test.commands = ""; return; }
++		Q_strncpy( line, text, Q_min( length + 1, sizeof( line )));
++		Frame_Log( "test command at frame %d: %s", test.map_frames, line );
++		if( !Q_strncmp( line, "dump ", 5 ))
++		{
++			Q_strncpy( test.dump_name, line + 5, sizeof( test.dump_name ));
++			test.dump = 1;
++			test.stereo_frames = 0;
++		}
++		else Cbuf_AddTextf( "%s\n", line );
++		test.commands = text[length] ? text + length + 1 : text + length;
++	}
++}
++
+ /*
+ ================================================================================
+ Timing
+@@ -131,12 +161,12 @@ Settings
+ int Frame_EyeSize( void )
+ {
+ 	engine_t *engine = VR_GetEngine();
+-	const char *env = getenv( "CSVR_EYE_SIZE" );
++	const char *env = getenv( "RICOCHETVR_EYE_SIZE" );
+ 	const int limit = engine->appState.ViewConfigurationView[0].maxImageRectWidth;
+ 	int size = env ? atoi( env ) : (int)( EYE_BASE * Cvar_VariableValue( "vr_supersampling" ) + 0.5f );
+ 
+ 	// an absolute size, so SteamVR's own render scale doesn't stack on top of the game's
+-	if( size < EYE_BASE ) size = EYE_BASE;
++	if( !env && size < EYE_BASE ) size = EYE_BASE;
+ 	if( limit > 0 && size > limit ) size = limit;
+ 	return size & ~3;
+ }
+@@ -404,6 +434,7 @@ bool VR_InitFrame( engine_t *engine )
+ 		return false;
+ 	}
+ 	Freeze( false );
++	Test_Commands();
+ 	return true;
+ }
+ 
+@@ -442,7 +473,10 @@ void VR_EndFrame( engine_t *engine, int pass )
+ 		if( test.stereo_frames >= test.dump )
+ 		{
+ 			const XrView *v = &projections[pass];
+-			Frame_DumpTarget( fb, pass ? "eye_right.ppm" : "eye_left.ppm" );
++			char name[64];
++
++			Q_snprintf( name, sizeof( name ), "%s_%s.ppm", test.dump_name[0] ? test.dump_name : "eye", pass ? "right" : "left" );
++			Frame_DumpTarget( fb, name );
+ 			Frame_Log( "dumped eye %d: fov %.5f %.5f %.5f %.5f, position %.5f %.5f %.5f, orientation %.5f %.5f %.5f %.5f", pass,
+ 				v->fov.angleLeft, v->fov.angleRight, v->fov.angleUp, v->fov.angleDown,
+ 				v->pose.position.x, v->pose.position.y, v->pose.position.z,
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c b/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
+index 2426d3b8..06621c95 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
+@@ -445,19 +445,6 @@ void R_SetupFrustum( void )
+ 		gEngfuncs.Cvar_SetValue("vr_offset_y", offsetY);
+ 	}
+ 
+-	// Workaround for glitch on the end of ducking animation
+-	static vec3_t lastPos = {};
+-	if ((fabs(RI.vieworg[0] - lastPos[0]) < scale) &&
+-		(fabs(RI.vieworg[1] - lastPos[1]) < scale) &&
+-		(RI.vieworg[2] - lastPos[2] > scale / 2.0f)) {
+-		gEngfuncs.Cvar_SetValue("vr_offset_z", RI.vieworg[2] - lastPos[2]);
+-		gEngfuncs.Cvar_SetValue("vr_player_pos_z", lastPos[2]);
+-		RI.vieworg[2] = lastPos[2];
+-	} else {
+-		gEngfuncs.Cvar_SetValue("vr_offset_z", 0.0f);
+-		VectorCopy(RI.vieworg, lastPos);
+-	}
+-
+ 	if( !r_lockfrustum.value )
+ 	{
+ 		VectorCopy( RI.vieworg, RI.cullorigin );

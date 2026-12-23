@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Install and test Ricochet VR on a Steam Frame from WSL or Linux. See docs/STEAM_FRAME.md.
+#
+#   native/frame.sh install PACKAGE        install the devkit title RicochetVRTest
+#   native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT ["COMMANDS"]
+#                                          a short muted run of it: ARGS go to the engine (e.g.
+#                                          "+map rc_deathmatch"), OPTIONS to RICOCHETVR_TEST (render,timing,
+#                                          dump=N,exit=N) and COMMANDS to RICOCHETVR_TEST_COMMANDS
+#                                          (FRAME:COMMAND|...); the log and eye dumps land in OUT
+#
+# FRAME_HELD=1: the booking is already held by FRAME_SESSION (a batch). Otherwise each command books
+# the Frame with frame-lock.sh, checks nothing else is running, and releases the booking when it ends.
+# A run records both speaker sinks' mute and volume, mutes them, and restores and checks them on any exit.
+set -euo pipefail
+
+host="${FRAME_HOST:-frame}"
+lock="${FRAME_LOCK:-$HOME/.local/bin/frame-lock.sh}"
+me="${FRAME_SESSION:-ricochet-vr}"
+here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+title=RicochetVRTest
+folder="devkit-game/$title"
+dir="/home/steamos/$folder"
+data=.local/share/RicochetVR
+vrcmd=/opt/steamvr/bin/linuxarm64/vrcmd
+
+remote() { ssh -n -o ConnectTimeout=10 "$host" "$@"; }
+remote_script() { ssh -o ConnectTimeout=10 "$host" "bash -s -- $(printf '%q ' "$@")"; }
+
+# FRAME_HELD=1: the caller already holds the booking for a batch (claim once, release once), so the
+# commands only check it's still ours
+held() {
+    case "$("$lock" status)" in
+        "HELD by $me for"*) ;;
+        *) echo "the Frame isn't booked by $me" >&2; exit 1 ;;
+    esac
+}
+release_lock() { [[ "${FRAME_HELD:-0}" == 1 ]] || "$lock" release "$me"; }
+
+claim() {
+    if [[ "${FRAME_HELD:-0}" == 1 ]]; then held; return; fi
+    local result
+    if ! result=$("$lock" claim "$me" "Ricochet VR Frame port: $2" "$1"); then
+        printf '%s\n' "$result" >&2; exit 1
+    fi
+    case "$result" in
+        "CLAIMED by $me for"*) printf '%s\n' "$result" ;;
+        *) printf '%s\n' "$result" >&2; exit 1 ;;
+    esac
+}
+
+# Another app running (judged by the program), or our own previous run
+guard() {
+    local busy
+    busy=$(remote "ps -eo comm=,args= | awk '(\$1 == \"reaper\" && / SteamLaunch /) || \$2 ~ /lepton-steamlaunch/ || \$2 ~ /\\/devkit-game\\// || \$1 == \"ricochetvr\" { print }'")
+    if [[ -n "$busy" ]]; then
+        echo "Something is running on the Frame:" >&2
+        printf '%s\n' "$busy" >&2
+        return 1
+    fi
+}
+
+appid() { ssh -o ConnectTimeout=10 "$host" "python3 - '$folder'" < "$here/frame_appid.py"; }
+
+stop_own() {
+    local pids
+    pids=$(remote "pgrep -x ricochetvr || true" | tr '\n' ' ')
+    if [[ -n "${pids// /}" ]]; then
+        # Only ours: the process's binary must be this title's ricochetvr (other titles may share the Frame)
+        for p in $pids; do
+            exe=$(remote "readlink /proc/$p/exe || true")
+            [[ "$exe" == "$dir/ricochetvr" ]] || continue
+            # SIGTERM leaves through the game's own exit path, which writes the config; give it a few
+            # seconds before forcing it
+            remote "kill $p; for i in 1 2 3 4 5 6 7 8; do kill -0 $p 2>/dev/null || exit 0; sleep 1; done; kill -9 $p; echo forced" \
+                && echo "stopped our process $p ($exe)"
+        done
+        sleep 1
+    fi
+}
+
+check_copy() {
+    remote "cd '$1' && sha256sum -c --quiet SHA256SUMS && echo 'installed copy: ok'"
+}
+
+case "${1:-}" in
+install)
+    package="${2:?package folder}"
+    [[ -x "$package/ricochetvr" ]] || { echo "not a package: $package" >&2; exit 2; }
+    (cd "$package" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+    claim 15 "install $title"
+    trap 'release_lock' EXIT INT TERM
+    guard
+    remote "mkdir -p '$dir'"
+    rsync -az --delete "$package/" "$host:$dir/"
+    check_copy "$dir"
+    # Steam starts native devkit titles on the SteamOS host. Registering again updates the settings.
+    parms=$(printf '{"gameid":"%s","directory":"%s","force_appid":"","argv":["launch.sh"],"env":{},"settings":{"steam_play":"0","compat_tool":"SteamLinuxRuntime_4-arm64"},"lepton_args":""}' "$title" "$dir")
+    remote "cd ~/devkit-utils && python3 steam-client-create-shortcut --parms '$parms'"
+    sleep 3
+    read -r id gameid < <(appid)
+    remote "$vrcmd --set-settings-float steam.app.$id.preferredRefreshRate 120"
+    echo "app id $id: refresh $(remote "$vrcmd --settings-float steam.app.$id.preferredRefreshRate" || true)"
+    ;;
+run)
+    seconds="${2:?seconds}" args="${3:-}" hooks="${4:-}" out="${5:?output folder}" commands="${6:-}"
+    mkdir -p "$out"
+    claim $(( seconds / 60 + 6 )) "muted test run"
+    audio=""
+    cleanup() {
+        stop_own || true
+        if [[ -n "$audio" ]]; then
+            # Restore each sink by name to what it was, then read back the real state
+            remote_script $audio <<'EOS' | tee "$out/audio-restore.txt"
+set -u
+while [ $# -ge 3 ]; do
+    pactl set-sink-volume "$1" "$3" || echo "volume restore failed for $1"
+    pactl set-sink-mute "$1" "$2" || echo "mute restore failed for $1"
+    echo "$1: $(pactl get-sink-mute "$1") $(pactl get-sink-volume "$1" | head -n 1)"
+    shift 3
+done
+EOS
+        fi
+        release_lock
+    }
+    trap cleanup EXIT INT TERM
+    guard
+    read -r id gameid < <(appid)
+    # Record both sinks (the default and the speaker EQ sink mute independently), then mute
+    audio=$(remote_script <<'EOS'
+set -eu
+for s in "$(pactl get-default-sink)" frame-speaker-eq-sink; do
+    pactl list short sinks | awk '{print $2}' | grep -qx "$s" || continue
+    m=$(pactl get-sink-mute "$s" | awk '{print ($2 == "yes") ? 1 : 0}')
+    v=$(pactl get-sink-volume "$s" | head -n 1 | grep -o '[0-9]*%' | head -n 1)
+    printf '%s %s %s ' "$s" "$m" "$v"
+done
+EOS
+)
+    echo "audio before: $audio" | tee "$out/audio-before.txt"
+    remote_script $audio <<'EOS'
+set -u
+while [ $# -ge 3 ]; do pactl set-sink-mute "$1" 1; shift 3; done
+EOS
+    remote "mkdir -p ~/$data && rm -f ~/$data/*.ppm && printf '%s\n%s\n%s\n' '$args' '$hooks' '$commands' > ~/$data/frame-test.txt"
+    remote "printf 'steam://rungameid/%s\n' $gameid > ~/.steam/steam.pipe"
+    for _ in $(seq 1 30); do
+        sleep 2
+        remote "test -f ~/$data/frame-test.txt" || break
+    done
+    if remote "test -f ~/$data/frame-test.txt"; then
+        remote "rm -f ~/$data/frame-test.txt"
+        echo "the launcher never read frame-test.txt: the launch didn't start (check console_log.txt)" >&2
+        exit 1
+    fi
+    echo "launched $title ($id)"
+    # launch.py copies and checks files before it starts the game
+    for _ in $(seq 1 30); do
+        [[ -n "$(remote "pgrep -x ricochetvr || true")" ]] && break
+        sleep 1
+    done
+    start=$(date +%s)
+    stats_done=0
+    while (( $(date +%s) - start < seconds )); do
+        sleep 2
+        if [[ -z "$(remote "pgrep -x ricochetvr || true")" ]]; then echo "the game exited after $(( $(date +%s) - start )) s"; break; fi
+        # Yield: another app starting means someone wants the headset
+        if remote "ps -eo comm=,args= | awk '(\$1 == \"reaper\" && / SteamLaunch /) && !/$title/ {f=1} END {exit !f}'"; then
+            echo "another app started: stopping ours" >&2; break
+        fi
+        # SteamVR's counters over a stationary window, from 25 s to 35 s after launch
+        if (( stats_done == 0 && $(date +%s) - start >= 25 )); then
+            remote "$vrcmd --stats" > "$out/stats-a.txt" 2>&1 || true; stats_done=1
+        elif (( stats_done == 1 && $(date +%s) - start >= 35 )); then
+            remote "$vrcmd --stats" > "$out/stats-b.txt" 2>&1 || true; stats_done=2
+        fi
+    done
+    stop_own || true
+    sleep 2
+    scp -q "$host:$data/ricochetvr.log" "$out/ricochetvr.log" || true
+    rsync -a --include '*.ppm' --exclude '*' "$host:$data/" "$out/" || true
+    remote "rm -f ~/$data/*.ppm; ls -la ~/$data/ricochet" > "$out/data.txt" || true
+    remote "grep -a 'Preferred refresh rate' ~/.local/share/Steam/logs/vrcompositor.txt | tail -n 2" > "$out/compositor.txt" 2>/dev/null || true
+    echo "app $id" > "$out/appid.txt"
+    grep -aE '^\[(frame|launch)\]|rror' "$out/ricochetvr.log" | head -120 || true
+    ;;
+*)
+    sed -n '2,15p' "$0"; exit 2 ;;
+esac

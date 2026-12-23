@@ -1,0 +1,270 @@
+diff --git a/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp b/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp
+index 383a7de..c399cbf 100644
+--- a/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp
++++ b/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp
+@@ -192,15 +192,6 @@ void CMenuBackgroundBitmap::Draw()
+ 		yOffset = ( ScreenHeight - s_BackgroundImageSize.h * yScale ) / 2;
+ 
+ 	DrawBackgroundLayout( p, xOffset, yOffset, xScale, yScale );
+-
+-	// print CS16Client version
+-	char version[32];
+-	int stringLen, charH;
+-
+-	snprintf( version, 32, "cs16-client build %s", EngFuncs::GetCvarString( "cscl_ver" ) );
+-
+-	EngFuncs::engfuncs.pfnDrawConsoleStringLen( version, &stringLen, &charH );
+-	EngFuncs::engfuncs.pfnDrawConsoleString( stringLen * 0.05f, ScreenHeight - charH * 1.05f, version );
+ }
+ 
+ bool CMenuBackgroundBitmap::LoadBackgroundImage( bool gamedirOnly )
+diff --git a/3rdparty/mainui_cpp/menus/Main.cpp b/3rdparty/mainui_cpp/menus/Main.cpp
+index 07e5246..b54662f 100644
+--- a/3rdparty/mainui_cpp/menus/Main.cpp
++++ b/3rdparty/mainui_cpp/menus/Main.cpp
+@@ -197,10 +197,10 @@ void CMenuMain::_Init( void )
+ 	disconnect.iFlags |= QMF_NOTIFY;
+ 	disconnect.onReleased = VoidCb( &CMenuMain::DisconnectDialogCb );
+ 
+-	newGame.SetNameAndStatus( L( "GameUI_NewGame" ), L( "StringsList_189" ) );
++	newGame.SetNameAndStatus( L( "New game" ), L( "Start a match with bots, or one for others to join" ) );
+ 	newGame.SetPicture( PC_NEW_GAME );
+ 	newGame.iFlags |= QMF_NOTIFY;
+-	newGame.onReleased = UI_NewGame_Menu;
++	newGame.onReleased = UI_CreateGame_Menu; // Ricochet is only multiplayer, so this is a match with bots
+ 
+ 	hazardCourse.SetNameAndStatus( L( "GameUI_TrainingRoom" ), L( "StringsList_190" ) );
+ 	hazardCourse.SetPicture( PC_HAZARD_COURSE );
+@@ -245,9 +245,6 @@ void CMenuMain::_Init( void )
+ 	minimizeBtn.eFocusAnimation = QM_HIGHLIGHTIFFOCUS;
+ 	minimizeBtn.onReleased.SetCommand( FALSE, "minimize\n" );
+ 
+-	if ( gMenu.m_gameinfo.gamemode == GAME_MULTIPLAYER_ONLY || gMenu.m_gameinfo.startmap[0] == 0 )
+-		newGame.SetGrayed( true );
+-
+ 	if ( gMenu.m_gameinfo.gamemode == GAME_SINGLEPLAYER_ONLY )
+ 		multiPlayer.SetGrayed( true );
+ 
+@@ -284,7 +281,6 @@ void CMenuMain::_Init( void )
+ 	dialog.Link( this );
+ 
+ 	AddItem( banner );
+-	AddItem( console );
+ 	AddItem( disconnect );
+ 	AddItem( resumeGame );
+ 	AddItem( newGame );
+@@ -293,13 +289,8 @@ void CMenuMain::_Init( void )
+ 		AddItem( hazardCourse );
+ 
+ 	AddItem( configuration );
+-	AddItem( saveRestore );
+ 	AddItem( multiPlayer );
+ 
+-	if ( bCustomGame )
+-		AddItem( customGame );
+-
+-	AddItem( previews );
+ 	AddItem( quit );
+ 	AddItem( minimizeBtn );
+ 	AddItem( quitButton );
+@@ -330,20 +321,11 @@ void CMenuMain::VidInit( bool connected )
+ 	// let's start calculating positions
+ 	int yoffset = previews_voffset - ygap;
+ 
+-	if( bCustomGame )
+-	{
+-		customGame.SetCoord( hoffset, yoffset );
+-		yoffset -= ygap;
+-	}
+-
+ 	multiPlayer.SetCoord( hoffset, yoffset );
+ 	yoffset -= ygap;
+ 
+ 	bool single = gpGlobals->maxClients < 2;
+ 
+-	saveRestore.SetCoord( hoffset, yoffset );
+-	yoffset -= ygap;
+-
+ 	configuration.SetCoord( hoffset, yoffset );
+ 	yoffset -= ygap;
+ 
+@@ -376,7 +358,6 @@ void CMenuMain::VidInit( bool connected )
+ 	disconnect.SetVisibility( connected && !single );
+ 
+ 	// they exist in the original and can be mistakenly clicked
+-	newGame.SetVisibility( !ui_menu_style->value );
+ 	hazardCourse.SetVisibility( bTrainMap && !ui_menu_style->value );
+ 	saveRestore.SetVisibility( !ui_menu_style->value );
+ 
+diff --git a/3rdparty/mainui_cpp/menus/Multiplayer.cpp b/3rdparty/mainui_cpp/menus/Multiplayer.cpp
+index ff720b7..61be568 100644
+--- a/3rdparty/mainui_cpp/menus/Multiplayer.cpp
++++ b/3rdparty/mainui_cpp/menus/Multiplayer.cpp
+@@ -60,9 +60,9 @@ void CMenuMultiplayer::_Init( void )
+ 	banner.SetPicture( ART_BANNER );
+ 	AddItem( banner );
+ 
+-	AddButton( L( "Internet game" ), L( "View a list of Counter-Strike game servers and join the one of your choice." ), PC_INET_GAME, UI_InternetGames_Menu, QMF_NOTIFY );
++	AddButton( L( "Internet game" ), L( "View a list of Ricochet game servers and join the one of your choice." ), PC_INET_GAME, UI_InternetGames_Menu, QMF_NOTIFY );
+ 	// AddButton( L( "Spectate game" ), L( "Spectate internet games" ), PC_SPECTATE_GAMES, NoopCb, QMF_GRAYED | QMF_NOTIFY );
+-	AddButton( L( "LAN game" ), L( "Set up a Counter-Strike game on a local area network." ), PC_LAN_GAME, UI_LanGame_Menu, QMF_NOTIFY );
++	AddButton( L( "LAN game" ), L( "Set up a Ricochet game on a local area network." ), PC_LAN_GAME, UI_LanGame_Menu, QMF_NOTIFY );
+ 	AddButton( L( "GameUI_GameMenu_Customize" ), L( "Choose your player name, and select visual options for your character" ), PC_CUSTOMIZE, UI_PlayerSetup_Menu, QMF_NOTIFY );
+ 	//AddButton( L( "Controls" ), L( "Change keyboard, mouse, touch and joystick settings." ), PC_CONTROLS, UI_Controls_Menu, QMF_NOTIFY );
+ 	AddButton( L( "Done" ), L( "Go back to the Main Menu." ), PC_DONE, VoidCb( &CMenuMultiplayer::Hide ), QMF_NOTIFY );
+diff --git a/3rdparty/mainui_cpp/menus/VR.cpp b/3rdparty/mainui_cpp/menus/VR.cpp
+index c03e88a..491a415 100644
+--- a/3rdparty/mainui_cpp/menus/VR.cpp
++++ b/3rdparty/mainui_cpp/menus/VR.cpp
+@@ -87,8 +87,8 @@ void CMenuVR::_Init( void )
+ 	banner.SetPicture(ART_BANNER);
+ 
+ 	supersampling.szName = L( "Supersampling" );
+-	supersampling.Setup( 0.9f, 1.3f, 0.1f );
+-	supersampling.SetDisplayPrecision(1);
++	supersampling.Setup( 1.0f, 1.5f, 0.05f ); // 1 is 1728 pixels an eye, 1.25 is 2160
++	supersampling.SetDisplayPrecision(2);
+ 	supersampling.onChanged = CMenuEditable::WriteCvarCb;
+ 	supersampling.font = QM_SMALLFONT;
+ 	supersampling.SetRect( 320, 280, 300, 32 );
+diff --git a/3rdparty/mainui_cpp/menus/VRAdvancedControls.cpp b/3rdparty/mainui_cpp/menus/VRAdvancedControls.cpp
+index 483294b..0686497 100644
+--- a/3rdparty/mainui_cpp/menus/VRAdvancedControls.cpp
++++ b/3rdparty/mainui_cpp/menus/VRAdvancedControls.cpp
+@@ -37,21 +37,11 @@ static struct
+ 	const char *value;
+ } g_commands[] = {
+ 		{ "nothing", "" },
+-		{ "duck", "+duck" },
+-		{ "jump", "+jump" },
+-		{ "drop weapon", "drop" },
+-		{ "scoreboard", "+vr_scoreboard" },
++		{ "throw a disc", "+attack" },
++		{ "decapitate", "+attack2" },
++		{ "scoreboard", "+showscores" },
+ 		{ "voice chat", "+voicerecord" },
+-		{ "quick menu", "exec touch/cmd/cmd" },
+-		{ "use", "+use" },
+-		{ "buy", "buy" },
+-		{ "use & buy", "+use;buy" },
+-		{ "reload", "+reload" },
+-		{ "fire", "+attack" },
+-		{ "weapon action", "+attack2" },
+-		{ "spray", "impulse 201" },
+-		{ "night vision", "nightvision;toggle_light" },
+-		{ "text chat", "touch_hide say;touch_hide say2;messagemode" },
++		{ "text chat", "messagemode" },
+ 		{ "alt key", ALT_KEY }
+ };
+ 
+diff --git a/3rdparty/mainui_cpp/menus/VRAdvancedControlsAlt.cpp b/3rdparty/mainui_cpp/menus/VRAdvancedControlsAlt.cpp
+index 65a3683..cd9bfc4 100644
+--- a/3rdparty/mainui_cpp/menus/VRAdvancedControlsAlt.cpp
++++ b/3rdparty/mainui_cpp/menus/VRAdvancedControlsAlt.cpp
+@@ -38,21 +38,11 @@ static struct
+ 	const char *value;
+ } g_commands[] = {
+ 		{ "nothing", "" },
+-		{ "duck", "+duck" },
+-		{ "jump", "+jump" },
+-		{ "drop weapon", "drop" },
+-		{ "scoreboard", "+vr_scoreboard" },
++		{ "throw a disc", "+attack" },
++		{ "decapitate", "+attack2" },
++		{ "scoreboard", "+showscores" },
+ 		{ "voice chat", "+voicerecord" },
+-		{ "quick menu", "exec touch/cmd/cmd" },
+-		{ "use", "+use" },
+-		{ "buy", "buy" },
+-		{ "use & buy", "+use;buy" },
+-		{ "reload", "+reload" },
+-		{ "fire", "+attack" },
+-		{ "weapon action", "+attack2" },
+-		{ "spray", "impulse 201" },
+-		{ "night vision", "nightvision;toggle_light" },
+-		{ "text chat", "touch_hide say;touch_hide say2;messagemode" },
++		{ "text chat", "messagemode" },
+ };
+ 
+ class CVRAdvancedControlsAlt : public CMenuFramework
+diff --git a/3rdparty/mainui_cpp/menus/VRControls.cpp b/3rdparty/mainui_cpp/menus/VRControls.cpp
+index bd4f139..dfb2a79 100644
+--- a/3rdparty/mainui_cpp/menus/VRControls.cpp
++++ b/3rdparty/mainui_cpp/menus/VRControls.cpp
+@@ -45,8 +45,8 @@ private:
+ 	CMenuCheckBox rightHanded;
+ 	CMenuCheckBox swapThumbsticks;
+ 	CMenuSpinControl walkdir;
+-	CMenuSpinControl motion;
+-	CMenuSpinControl armlen;
++	CMenuSpinControl throwing;
++	CMenuCheckBox aimdot;
+ 	CMenuCheckBox haptics;
+ };
+ 
+@@ -62,8 +62,8 @@ void CMenuVRControls::GetConfig( void )
+ 	rightHanded.LinkCvar( "vr_righthand" );
+ 	swapThumbsticks.LinkCvar( "vr_thumbstick_swap" );
+ 	walkdir.LinkCvar( "vr_walkdirection", CMenuEditable::CVAR_VALUE );
+-	motion.LinkCvar( "vr_motion_activation", CMenuEditable::CVAR_VALUE );
+-	armlen.LinkCvar( "vr_arm_length", CMenuEditable::CVAR_VALUE );
++	throwing.LinkCvar( "vr_throw_arm", CMenuEditable::CVAR_VALUE );
++	aimdot.LinkCvar( "vr_aim_dot" );
+ 	haptics.LinkCvar( "vr_haptics_enable" );
+ }
+ 
+@@ -79,8 +79,8 @@ void CMenuVRControls::SaveAndPopMenu()
+ 	rightHanded.WriteCvar();
+ 	swapThumbsticks.WriteCvar();
+ 	walkdir.WriteCvar();
+-	motion.WriteCvar();
+-	armlen.WriteCvar();
++	throwing.WriteCvar();
++	aimdot.WriteCvar();
+ 	haptics.WriteCvar();
+ 
+ 	CMenuFramework::SaveAndPopMenu();
+@@ -125,21 +125,17 @@ void CMenuVRControls::_Init( void )
+ 	walkdir.font = QM_SMALLFONT;
+ 	walkdir.SetRect( 680, 280, 300, 32 );
+ 
+-	static const char *motionStr[] = {L( "Disabled" ), L( "Controller button" ), L( "Stretched arm" ), L( "Both options" )};
+-	static CStringArrayModel activator( motionStr, V_ARRAYSIZE( motionStr ));
+-	motion.szName = L( "Two hands weapon/hand action" );
+-	motion.Setup( &activator );
+-	motion.onChanged = CMenuEditable::WriteCvarCb;
+-	motion.font = QM_SMALLFONT;
+-	motion.SetRect( 680, 370, 300, 32 );
+-
+-	static const char *armlenStr[] = {L( "Very short" ), L( "Short" ), L( "Normal" ), L( "Long" ), L( "Very long" )};
+-	static CStringArrayModel len( armlenStr, V_ARRAYSIZE( armlenStr ));
+-	armlen.szName = L( "Your arm length" );
+-	armlen.Setup( &len );
+-	armlen.onChanged = CMenuEditable::WriteCvarCb;
+-	armlen.font = QM_SMALLFONT;
+-	armlen.SetRect( 680, 470, 300, 32 );
++	static const char *throwStr[] = {L( "Trigger, along the hand" ), L( "Swing and let go" )};
++	static CStringArrayModel throws( throwStr, V_ARRAYSIZE( throwStr ));
++	throwing.szName = L( "Throw a disc with" );
++	throwing.Setup( &throws );
++	throwing.onChanged = CMenuEditable::WriteCvarCb;
++	throwing.font = QM_SMALLFONT;
++	throwing.SetRect( 680, 370, 300, 32 );
++
++	aimdot.szName = L( "Mark where the disc will hit" );
++	aimdot.onChanged = CMenuEditable::WriteCvarCb;
++	aimdot.SetCoord( 680, 430 );
+ 
+ 	AddItem( banner );
+ 	AddButton( L( "Done" ), nullptr, PC_DONE, VoidCb( &CMenuVRControls::SaveAndPopMenu ));
+@@ -149,8 +145,8 @@ void CMenuVRControls::_Init( void )
+ 	AddItem( smoothturn );
+ 	AddItem( turnangle );
+ 	AddItem( walkdir );
+-	AddItem( motion );
+-	AddItem( armlen );
++	AddItem( throwing );
++	AddItem( aimdot );
+ }
+ 
+ void CMenuVRControls::_VidInit( )
