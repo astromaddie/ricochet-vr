@@ -65,7 +65,11 @@ The VR page in Options has the size of the eye pictures (`vr_eye_size`, 2160 pix
 
 The refresh rate isn't in the game's menu. SteamVR only offers a game the rate that's set for it, so change it in SteamVR's settings for Ricochet VR. The install sets 120 Hz.
 
-4x antialiasing (`vr_msaa 1`) is off and isn't in the menu. On the Frame it crashes in `rc_devil` as soon as the level starts, in the part of Zink that makes a special version of a shader. `rc_arena` runs with it.
+4x antialiasing (`vr_msaa 1`) is off and isn't in the menu. On the Frame it crashes in `rc_devil` as soon as the level starts, in the part of Zink that makes a special version of a shader. `rc_arena` runs with it, at 5 ms of GPU time instead of about 2.
+
+What I know about the crash: the draw comes from `glBegin` and `glEnd`, and goes out at the next `glBindTexture`. `TU_DEBUG=gmem`, `ZINK_DEBUG=noshobj` and `ZINK_DEBUG=nobgc` don't avoid it. Mesa's own GL thread hides which part of the engine drew it, so the next try is `mesa_glthread=false` with `GALLIUM_THREAD=0`. Then the crash log should name the function.
+
+Without antialiasing, `rc_devil` with 7 bots holds 120 fps at 2160 pixels an eye, with 2.2 ms of GPU time and 2.5 ms of CPU time.
 
 The game window stays hidden, so the engine no longer sets its swap interval. On Zink that rebuilt the window's swapchain twice on every map change.
 
