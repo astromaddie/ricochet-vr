@@ -300,6 +300,13 @@ EXPORT XrResult XRAPI_CALL xrLocateSpace(XrSpace s, XrSpace base, XrTime t, XrSp
 {
 	l->pose = Compose(Inverse(SpacePose(base)), SpacePose(s));
 	l->locationFlags = 15;
+	/* FAKE_XR_ASLEEP=1: no controller has woken up, so there's no pose for the hands */
+	const int track = ((const space_t *)s)->track;
+	if (track >= 0 && track != HEAD && getenv("FAKE_XR_ASLEEP"))
+	{
+		memset(&l->pose, 0, sizeof(l->pose));
+		l->locationFlags = 0;
+	}
 	return XR_SUCCESS;
 }
 
@@ -397,6 +404,9 @@ EXPORT XrResult XRAPI_CALL xrGetActionStateVector2f(XrSession s, const XrActionS
 EXPORT XrResult XRAPI_CALL xrGetActionStatePose(XrSession s, const XrActionStateGetInfo *i, XrActionStatePose *st) { st->isActive = XR_TRUE; return XR_SUCCESS; }
 EXPORT XrResult XRAPI_CALL xrApplyHapticFeedback(XrSession s, const XrHapticActionInfo *i, const XrHapticBaseHeader *h)
 {
+	const XrHapticVibration *v = (const XrHapticVibration *)h;
+	if (v->amplitude < 0 || v->amplitude > 1 || (v->duration <= 0 && v->duration != XR_MIN_HAPTIC_DURATION))
+		return XR_ERROR_VALIDATION_FAILURE; /* as SteamVR does */
 	fprintf(stderr, "[fake xr] buzz %s %.2f\n", ((named_action *)i->action)->name, ((const XrHapticVibration *)h)->amplitude);
 	return XR_SUCCESS;
 }

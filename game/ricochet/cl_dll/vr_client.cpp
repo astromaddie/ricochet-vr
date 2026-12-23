@@ -283,6 +283,8 @@ static held_t *Hold( int hand, struct model_s *model, float forward, float left,
 {
 	if ( !model || s_numheld >= MAX_HELD )
 		return NULL;
+	if ( !( (int)Cvar( "vr_hands_seen" ) & ( hand == VR_HAND_THROW ? 1 : 2 ) ) )
+		return NULL;		// that controller hasn't woken up yet
 
 	held_t *held = &s_held[ s_numheld++ ];
 	cl_entity_t *ent = &held->ent;

@@ -170,7 +170,7 @@ def main(args):
         if lines[1].strip():
             os.environ["RICOCHETVR_TEST"] = lines[1].strip()
             for option in lines[1].strip().split(","):
-                m = re.fullmatch(r"env=((?:RICOCHETVR|MESA|ZINK|TU|GALLIUM)_[A-Z0-9_]+)=([A-Za-z0-9_.+-]*)", option)
+                m = re.fullmatch(r"env=((?:RICOCHETVR|MESA|ZINK|TU|GALLIUM|mesa)_[A-Za-z0-9_]+)=([A-Za-z0-9_.+-]*)", option)
                 if m:
                     os.environ[m.group(1)] = m.group(2).replace("+", ",")
         if lines[2].strip():
