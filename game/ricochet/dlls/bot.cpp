@@ -377,6 +377,22 @@ static void Think( CBasePlayer *self, bot_t *bot )
 			buttons = Shoot( self, enemy, skill );
 		}
 
+		// The maps stack spawn points on one pad, so a bot can land on somebody's head. Hop down beside them.
+		CBaseEntity *ground = pev->groundentity ? CBaseEntity::Instance( pev->groundentity ) : NULL;
+		if ( ( pev->flags & FL_ONGROUND ) && ground && ground->IsPlayer() )
+		{
+			Vector away = pev->origin - ground->pev->origin;
+			away.z = 0;
+			if ( away.Length() < 1 )
+			{
+				UTIL_MakeVectors( Vector( 0, RANDOM_FLOAT( 0, 360 ), 0 ) );
+				away = gpGlobals->v_forward;
+			}
+			pev->velocity = away.Normalize() * 150 + Vector( 0, 0, 120 );
+			pev->flags &= ~FL_ONGROUND;
+			pev->groundentity = NULL;
+		}
+
 		if ( pev->flags & FL_ONGROUND )
 		{
 			// Give up on a pad that hasn't worked, being pushed off a line to it say
