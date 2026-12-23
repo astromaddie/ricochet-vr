@@ -188,7 +188,7 @@ index 65a3683..cd9bfc4 100644
  
  class CVRAdvancedControlsAlt : public CMenuFramework
 diff --git a/3rdparty/mainui_cpp/menus/VRControls.cpp b/3rdparty/mainui_cpp/menus/VRControls.cpp
-index bd4f139..dfb2a79 100644
+index bd4f139..073bab6 100644
 --- a/3rdparty/mainui_cpp/menus/VRControls.cpp
 +++ b/3rdparty/mainui_cpp/menus/VRControls.cpp
 @@ -45,8 +45,8 @@ private:
@@ -243,7 +243,7 @@ index bd4f139..dfb2a79 100644
 -	armlen.onChanged = CMenuEditable::WriteCvarCb;
 -	armlen.font = QM_SMALLFONT;
 -	armlen.SetRect( 680, 470, 300, 32 );
-+	static const char *throwStr[] = {L( "Trigger, along the hand" ), L( "Swing and let go" )};
++	static const char *throwStr[] = {L( "Trigger" ), L( "Arm swing" )};
 +	static CStringArrayModel throws( throwStr, V_ARRAYSIZE( throwStr ));
 +	throwing.szName = L( "Throw a disc with" );
 +	throwing.Setup( &throws );
@@ -251,7 +251,7 @@ index bd4f139..dfb2a79 100644
 +	throwing.font = QM_SMALLFONT;
 +	throwing.SetRect( 680, 370, 300, 32 );
 +
-+	aimdot.szName = L( "Mark where the disc will hit" );
++	aimdot.szName = L( "Show where it will hit" );
 +	aimdot.onChanged = CMenuEditable::WriteCvarCb;
 +	aimdot.SetCoord( 680, 430 );
  

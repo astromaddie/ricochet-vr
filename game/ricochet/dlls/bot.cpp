@@ -60,8 +60,8 @@ ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define BOT_PAD_RANGE		240.0f
 #define MAX_BOTS			32
 
-static cvar_t bot_quota = { "bot_quota", "0", FCVAR_SERVER };
-static cvar_t bot_skill = { "bot_skill", "3", FCVAR_SERVER };
+static cvar_t bot_quota = { "bot_quota", "3", FCVAR_SERVER | FCVAR_ARCHIVE };
+static cvar_t bot_skill = { "bot_skill", "3", FCVAR_SERVER | FCVAR_ARCHIVE };
 static cvar_t bot_dontshoot = { "bot_dontshoot", "0", FCVAR_SERVER };
 
 typedef struct

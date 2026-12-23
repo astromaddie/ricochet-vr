@@ -49,7 +49,7 @@ The Frame profile is bound first, with Touch and Index as fallbacks.
 
 They can be changed in Options.
 
-By default the trigger throws straight away, along the hand. Set "Throw a disc with" to "Swing and let go" (`vr_throw_arm 1`) and the trigger holds the disc instead. Swing and let go to throw it the way your hand was moving. Letting go with a still hand keeps the disc.
+By default the trigger throws straight away, along the hand. Set "Throw a disc with" to "Arm swing" (`vr_throw_arm 1`) and the trigger holds the disc instead. Swing and let go to throw it the way your hand was moving. Letting go with a still hand keeps the disc.
 
 Discs in Ricochet fly level and leave from the middle of the player, and that part happens on the server. I left the speeds and the rules alone so everyone in the match sees a normal game. The client works out the direction that takes a level disc to where the hand points. A small dot shows the spot, and `vr_aim_dot 0` turns it off.
 
@@ -61,7 +61,7 @@ Text, kill notices and the scoreboard are drawn in a window straight ahead. `vr_
 
 ## Matches
 
-New game in the menu starts a match with bots. The advanced options there have the number of bots, their skill and the arena rules. The console has `bot_quota`, `bot_skill`, `bot add` and `bot kick`.
+New game in the menu starts a match with three bots. The advanced options there have the number of bots, their skill and the arena rules. The console has `bot_quota`, `bot_skill`, `bot add` and `bot kick`.
 
 The bots are in the game library. I ported them from Ricobot, which was a separate 32-bit plugin.
 
