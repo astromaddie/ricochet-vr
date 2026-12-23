@@ -1,0 +1,92 @@
+# Ricochet VR on the Steam Frame
+
+This is a native Linux ARM64 build. It draws with desktop GL (Zink on Turnip) and talks to SteamVR over OpenXR.
+
+## The engine
+
+I use Xash3D FWGS 0.21, at commit `3493c2ad` of my [Counter-Strike VR fork](https://github.com/astromaddie/cs-vr-xash3d), instead of Lambda1VR's Xash3D 0.19.3. The old engine can only talk to its own kind. The new one has the client for original Half-Life servers, a server list that still answers, current netcode and voice chat, and it already draws to the Frame through OpenXR.
+
+What I changed in the engine and the menu is in `native/patches`, and `build.sh` applies it to a copy of the submodules. A few hunks in `engine.patch` are fixes from the Counter-Strike port that weren't in its pinned commit yet. They can go when the submodule moves up.
+
+The game code in `game` is Valve's. The desktop client draws its scoreboard and menus with VGUI, which only exists as a 32-bit x86 library, so `disc_hud.cpp` draws them with the engine's own 2D calls.
+
+## Build
+
+I use Ubuntu 24.04 in WSL with `gcc-aarch64-linux-gnu`, `g++-aarch64-linux-gnu`, `cmake`, `ninja-build`, `python3`, `curl`, `unzip` and `rsync`.
+
+```sh
+git submodule update --init 3rdparty/xash3d-fwgs 3rdparty/mainui_cpp 3rdparty/miniutl 3rdparty/SDL
+git -C 3rdparty/xash3d-fwgs submodule update --init --recursive
+python3 native/sysroot_arm64.py
+native/build.sh
+```
+
+On Windows, set `core.autocrlf` to false in the submodules first or the patches won't apply.
+
+The package ends up in `~/build/ricochet-vr/frame/package`. The last step is `check_abi.py`, which fails if a file needs a newer glibc or a library SteamOS doesn't have.
+
+## Game data
+
+`launch.py` looks for Ricochet (app 60) in each Steam library from `libraryfolders.vdf` and checks the library's own `appmanifest_60.acf`. It reads the `ricochet` and `valve` folders in place and never writes there. If Ricochet isn't installed, put copies of the two folders in `~/.local/share/RicochetVR`.
+
+The launcher writes its own `gameinfo.txt`, so a bot pack that changed `liblist.gam` doesn't matter. Custom maps in the game's folder load.
+
+Everything the game writes goes in `$XDG_DATA_HOME/RicochetVR`, normally `~/.local/share/RicochetVR`. `ricochet/config.cfg` has the settings and `ricochetvr.log` is the last run's log. The first start takes the player name and colours from the desktop config and nothing else.
+
+## Controls
+
+The Frame profile is bound first, with Touch and Index as fallbacks.
+
+| Frame controller | Default |
+| --- | --- |
+| Right trigger | Throw a disc |
+| Right grip | Decapitate: throw all three discs as one that takes heads off |
+| Left stick | Move |
+| Right stick | Turn |
+| Y | Scoreboard |
+| Left grip | Voice |
+| View or Menu | Game menu |
+
+They can be changed in Options.
+
+By default the trigger throws straight away, along the hand. Set "Throw a disc with" to "Swing and let go" (`vr_throw_arm 1`) and the trigger holds the disc instead. Swing and let go to throw it the way your hand was moving. Letting go with a still hand keeps the disc.
+
+Discs in Ricochet fly level and leave from the middle of the player, and that part happens on the server. I left the speeds and the rules alone so everyone in the match sees a normal game. The client works out the direction that takes a level disc to where the hand points. A small dot shows the spot, and `vr_aim_dot 0` turns it off.
+
+The right hand holds the next disc and the left hand has the rest. Power-ups float above the left hand.
+
+Turning is smooth or snap, and `vr_vignette 1` darkens the edges while you fly off a jump pad. It's off by default. The game's camera shake and view punch don't run in VR.
+
+Text, kill notices and the scoreboard are drawn in a window straight ahead. `vr_hud_size` is how much of the picture it fills (0.5) and `vr_hud_distance` how far away it sits (3 m).
+
+## Matches
+
+New game in the menu starts a match with bots. The advanced options there have the number of bots, their skill and the arena rules. The console has `bot_quota`, `bot_skill`, `bot add` and `bot kick`.
+
+The bots are in the game library. I ported them from Ricobot, which was a separate 32-bit plugin.
+
+Arena rounds depend on the map. `rc_arena` is a plain deathmatch map, and `rc_arena_tourney`, `rc_arena2` and `rc_teamarena` run rounds with a queue.
+
+I also fixed a line in Valve's code that set the game clock to 1 second when a spectator changed targets.
+
+## Online
+
+Two copies of this port can play together over a network. One starts a match and the other joins it from the server list or with `connect ADDRESS:PORT`. The default port is 27015. Two copies on one PC need different ports, so start the host with `-port 27020`.
+
+An ordinary Half-Life server checks each player with Steam. This build has no Steam sign-in, so it sends an empty ticket and a server that checks turns it down. The engine I started from can make up tickets from old cracked clients, and I took that out.
+
+Real sign-in looks possible. Steamworks has had a `linuxarm64` library since 1.63, and its header still has `InitiateGameConnection_DEPRECATED`, the call Half-Life servers need, marked for removal. Xash3D FWGS now has a separate program, [steam-broker](https://github.com/FWGS/steam-broker), that asks the running Steam client for a ticket with it. That code is newer than the engine commit I use. It knows games by folder name and falls back to Half-Life's app number, so Ricochet might need adding.
+
+The engine gets its public server list from `http://xash.su/server-list/v1/servers/ricochet`. On 2026-12-23 that address had nothing on it, while the ones for Half-Life and Counter-Strike did. Steam's old lists, `hl1master` and `hl2master.steampowered.com`, no longer resolve.
+
+## Install and test
+
+`native/frame.sh install PACKAGE` installs a devkit title called RicochetVRTest and asks SteamVR for 120 Hz. `native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT "COMMANDS"` starts it through Steam with both speaker sinks muted, stops it, copies the log and any pictures to `OUT` and puts the audio back.
+
+```sh
+native/frame.sh run 45 "+maxplayers 8 +bot_quota 3 +map rc_deathmatch" "render,timing" out "300:dump a|600:+attack|603:-attack"
+```
+
+`render` draws even while the headset is in standby. `timing` logs frame times every five seconds. `dump NAME` saves both eyes before they go to SteamVR. The commands run at that many frames into the map and have to be in order.
+
+`native/tests/fake_openxr.c` stands in for SteamVR on a PC. It reads head, hand and button positions from a script. I use it with an x86-64 build for everything that doesn't need the headset, and for the second player in network tests.
