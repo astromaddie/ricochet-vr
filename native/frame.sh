@@ -5,6 +5,9 @@
 #   native/frame.sh install test PACKAGE      the devkit title RicochetVRTest, with a data folder of its own
 #   native/frame.sh install user PACKAGE      an ordinary shortcut that takes the library entry's place. A new one
 #                                             RESTARTS STEAM, so it only goes ahead with FRAME_RESTART_STEAM=1
+#   native/frame.sh update library|test PACKAGE
+#                                             only the program files of an entry that's there already. The
+#                                             Steam entry, its pictures and the data folder stay as they are
 #   native/frame.sh remove test               take the test title and its data out again
 #   native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT ["COMMANDS"]
 #                                          a short muted run of the test title: ARGS go to the engine (e.g.
@@ -106,7 +109,63 @@ check_copy() {
     remote "cd '$1' && sha256sum -c --quiet SHA256SUMS && echo 'installed copy: ok'"
 }
 
+# Installing the library title over an ordinary (non-devkit) entry that starts the same launcher would give
+# Steam a second entry, so stop before anything is copied. Steam's shortcuts are only read.
+no_ordinary_entry() {
+    local found=0
+    ssh -o ConnectTimeout=10 "$host" "python3 - '$1'" <<'PY' || found=$?
+import glob, os, struct, sys
+
+def parse(data, at):
+    out = {}
+    while True:
+        kind = data[at]
+        at += 1
+        if kind == 8:
+            return out, at
+        end = data.index(0, at)
+        key, at = data[at:end].decode("utf-8", "replace").lower(), end + 1
+        if kind == 0:
+            out[key], at = parse(data, at)
+        elif kind == 1:
+            end = data.index(0, at)
+            out[key], at = data[at:end].decode("utf-8", "replace"), end + 1
+        elif kind == 2:
+            out[key], at = struct.unpack_from("<I", data, at)[0], at + 4
+        else:
+            raise ValueError("unknown field type")
+
+launcher = os.path.realpath(sys.argv[1])
+for path in glob.glob(os.path.expanduser("~/.local/share/Steam/userdata/[1-9]*/config/shortcuts.vdf")):
+    with open(path, "rb") as f:
+        data = f.read()
+    for entry in parse(data, 0)[0].get("shortcuts", {}).values() if data else ():
+        exe = entry.get("exe", "").strip()
+        exe = exe[1:].split('"')[0] if exe.startswith('"') else exe
+        if exe and not entry.get("devkit", 0) and os.path.realpath(exe) == launcher:
+            sys.exit(3)
+PY
+    case $found in
+        0) ;;
+        3) echo "Steam on the Frame already has an ordinary entry that starts $1, so installing would add a second one. Update its files with: $2" >&2
+            exit 1 ;;
+        *) echo "couldn't read Steam's shortcuts on the Frame, so nothing was copied" >&2; exit 1 ;;
+    esac
+}
+
 case "${1:-}" in
+update)
+    kind "${2:-}"
+    package="${3:?package folder}"
+    [[ -x "$package/ricochetvr" ]] || { echo "not a package: $package" >&2; exit 2; }
+    (cd "$package" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+    claim 5 "update $title" 60
+    trap 'release_lock' EXIT INT TERM
+    guard
+    remote "test -x '$dir/ricochetvr'" || { echo "$title isn't installed" >&2; exit 1; }
+    rsync -az --delete --exclude /data-name --exclude /art --exclude /steam_shortcut.py "$package/" "$host:$dir/"
+    check_copy "$dir"
+    ;;
 install)
     kind "${2:-}"
     package="${3:?package folder}"
@@ -118,6 +177,7 @@ install)
     if [[ "$2" == user && "${FRAME_RESTART_STEAM:-0}" != 1 ]]; then
         echo "a new ordinary shortcut restarts Steam: set FRAME_RESTART_STEAM=1 once that's agreed" >&2; exit 1
     fi
+    [[ "$2" != library ]] || no_ordinary_entry "$dir/launch.sh" "native/frame.sh update library PACKAGE"
     remote "mkdir -p '$dir'"
     rsync -az --delete --exclude /data-name --exclude /art "$package/" "$host:$dir/"
     [[ "$2" != test ]] || remote "printf '%s\n' '$title' > '$dir/data-name'"
@@ -279,5 +339,5 @@ EOS
     grep -aE '^\[(frame|launch)\]|rror' "$out/ricochetvr.log" | head -120 || true
     ;;
 *)
-    sed -n '2,15p' "$0"; exit 2 ;;
+    sed -n '2,18p' "$0"; exit 2 ;;
 esac

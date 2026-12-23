@@ -109,6 +109,8 @@ The browser asks before it joins a server that runs VAC. This isn't Valve's prog
 
 `native/frame.sh install library PACKAGE` adds Ricochet VR to the library through the running Steam client, so Steam doesn't restart. `install user` makes an ordinary shortcut instead, which does need a restart. `native/make_art.py` makes its icon and pictures from Steam's own art for the game, and `FRAME_ART` points at the folder it wrote. Both kinds of install ask SteamVR for 120 Hz.
 
+Once the library entry is an ordinary one, `native/frame.sh update library PACKAGE` updates its program files and nothing else. `install library` then refuses, because it would add a second entry.
+
 `native/frame.sh install test PACKAGE` installs a devkit title called RicochetVRTest with its own settings in `~/.local/share/RicochetVRTest`, and `native/frame.sh remove test` takes it out again. `native/frame.sh run SECONDS "ARGS" "OPTIONS" OUT "COMMANDS"` starts it through Steam with both speaker sinks muted, stops it, copies the log and any pictures to `OUT` and unmutes the speakers. It won't start a run that the booking has no time for.
 
 ```sh
