@@ -14,3 +14,16 @@
 [submodule "Projects/Android/jni/src/hlsdk-xash3d_theyhunger"]
 	path = Projects/Android/jni/src/hlsdk-xash3d_theyhunger
 	url = https://github.com/DrBeef/hlsdk-xash3d_theyhunger
+[submodule "3rdparty/xash3d-fwgs"]
+	path = 3rdparty/xash3d-fwgs
+	url = https://github.com/astromaddie/cs-vr-xash3d.git
+	branch = steam-frame
+[submodule "3rdparty/mainui_cpp"]
+	path = 3rdparty/mainui_cpp
+	url = https://github.com/Team-Beef-Studios/mainui_cpp
+[submodule "3rdparty/miniutl"]
+	path = 3rdparty/miniutl
+	url = https://github.com/FWGS/MiniUTL
+[submodule "3rdparty/SDL"]
+	path = 3rdparty/SDL
+	url = https://github.com/libsdl-org/SDL
