@@ -1,3 +1,47 @@
+diff --git a/3rdparty/mainui_cpp/MenuStrings.cpp b/3rdparty/mainui_cpp/MenuStrings.cpp
+index 39671e3..a695693 100644
+--- a/3rdparty/mainui_cpp/MenuStrings.cpp
++++ b/3rdparty/mainui_cpp/MenuStrings.cpp
+@@ -72,8 +72,15 @@ EMPTY_STRINGS_50, // 540..589
+ EMPTY_STRINGS_10, // 590..599
+ };
+ 
++static void UI_LoadStrings( void );
++static bool strings_loaded;
++
+ const char *L( const char *szStr ) // L means Localize!
+ {
++	// a page opened by the command line asks before the first frame has loaded them
++	if( !strings_loaded && uiStatic.initialized )
++		UI_LoadStrings();
++
+ 	if( szStr )
+ 	{
+ 		if( *szStr == '#' )
+@@ -452,8 +459,6 @@ static void Localize_InitLanguage( const char *language )
+ 
+ static void Localize_Init( void )
+ {
+-	EngFuncs::ClientCmd( TRUE, "exec mainui.cfg\n" );
+-
+ 	hashed_cmds.Purge();
+ 
+ 	// strings.lst first
+@@ -497,6 +502,14 @@ static void Localize_Free( void )
+ 
+ void UI_LoadCustomStrings( void )
+ {
++	EngFuncs::ClientCmd( TRUE, "exec mainui.cfg\n" ); // it may set ui_language
++	UI_LoadStrings();
++}
++
++static void UI_LoadStrings( void )
++{
++	strings_loaded = true;
++
+ 	char *afile = (char *)EngFuncs::COM_LoadFile( "gfx/shell/strings.lst", NULL );
+ 	char *pfile = afile;
+ 	char token[1024];
 diff --git a/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp b/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp
 index 383a7de..c399cbf 100644
 --- a/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp

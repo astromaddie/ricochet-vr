@@ -129,6 +129,6 @@ Once the library entry is an ordinary one, `native/frame.sh update library PACKA
 native/frame.sh run 45 "+maxplayers 8 +bot_quota 3 +map rc_deathmatch" "render,timing" out "300:dump a|600:+attack|603:-attack"
 ```
 
-`render` draws even while the headset is in standby. `timing` logs frame times every five seconds. `dump NAME` saves both eyes before they go to SteamVR. The commands run at that many frames into the map and have to be in order. Don't open a menu page with `+menu_internetgames` and the like. That runs before the menu has read its texts, and the page shows names like `GameUI_OK`.
+`render` draws even while the headset is in standby. `timing` logs frame times every five seconds. `dump NAME` saves both eyes before they go to SteamVR. The commands run at that many frames into the map and have to be in order. `+menu_internetgames` and the like open a menu page at the start.
 
 `native/tests/fake_openxr.c` stands in for SteamVR on a PC. It reads head, hand and button positions from a script. I use it with an x86-64 build for everything that doesn't need the headset, and for the second player in network tests.
