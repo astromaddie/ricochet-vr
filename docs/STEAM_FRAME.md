@@ -91,7 +91,9 @@ An ordinary Half-Life server checks each player with Steam. The launcher starts 
 
 The engine's side of it is `cl_steam.c` in `engine.patch`. It's based on Xash3D FWGS's own, by Alibek Omarov and SNMetamorph.
 
-So far I've only run all this against a stand-in for Steam's library, not with a real ticket.
+On 2026-12-24 I ran it on the Frame with the real Steam client. Valve's own server on my PC, which checks with Steam, logged "STEAM USERID validated" and let the player in. The helper also listed 19 public servers, and I joined an empty one without VAC for a minute, at 120 fps and 71 ms. I haven't played a match against other people yet.
+
+Quitting tells the server that you've left. The engine I started from didn't, so the player stood there until the server gave up on it, about a minute later.
 
 When joining fails, the menu says why: Steam isn't running or is offline, the account doesn't own Ricochet, the server is full or wants a password, or whatever the server said.
 

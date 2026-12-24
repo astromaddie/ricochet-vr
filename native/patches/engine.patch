@@ -89,7 +89,7 @@ index bdadc97a..8780b123 100644
  		if( !cl.models[i+1] )
  			continue;
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_main.c b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
-index 4502afc6..e375b885 100644
+index 4502afc6..a0c33978 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 +++ b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 @@ -97,7 +97,6 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
@@ -456,7 +456,18 @@ index 4502afc6..e375b885 100644
  
  	cls.build_num = 0;
  	cls.initialized = true;
-@@ -3722,6 +3763,7 @@ void CL_Shutdown( void )
+@@ -3715,6 +3756,10 @@ void CL_Shutdown( void )
+ 		Touch_WriteConfig();
+ 	}
+ 
++	// quitting in a match: without this the server keeps the player until it times out
++	if( !host.crashed && cls.initialized && NET_NetadrType( &cls.netchan.remote_address ) != NA_LOOPBACK )
++		CL_SendDisconnectMessage( cls.legacymode );
++
+ 	// IN_TouchShutdown ();
+ 	Joy_Shutdown ();
+ 	CL_CloseDemoHeader ();
+@@ -3722,6 +3767,7 @@ void CL_Shutdown( void )
  	Mobile_Shutdown ();
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
