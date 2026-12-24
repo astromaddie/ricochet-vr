@@ -4,31 +4,16 @@ Ricochet is Valve's disc game from 2000. I ported it to run directly on the Stea
 
 You'll need [Ricochet](https://store.steampowered.com/app/60/) from Steam. This repo has no game files.
 
-## Build
-
-There's no download yet, so you build it yourself. I use Ubuntu 24.04 in WSL. Clone it on the Linux side, because Windows line endings stop the patches from applying.
-
-```sh
-sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu cmake ninja-build python3 curl unzip rsync git
-git clone https://github.com/astromaddie/ricochet-vr.git
-cd ricochet-vr
-git submodule update --init
-git -C 3rdparty/xash3d-fwgs submodule update --init --recursive
-python3 native/sysroot_arm64.py
-sh native/build.sh
-```
-
-`sysroot_arm64.py` downloads the ARM64 libraries it links against from Ubuntu and checks them. The finished game ends up in `~/build/ricochet-vr/frame/package`.
-
-## Install on the Frame
+## Install
 
 1. Install Ricochet from Steam on the Frame.
-2. Copy the whole `package` folder to the Frame. I use `~/Games/RicochetVR`.
-3. In Desktop Mode, add `launch.sh` from that folder to Steam as a non-Steam game and call it Ricochet VR.
-4. In its properties, tick **Include in VR Library** and force **Steam Linux Runtime 4 ARM64** under Compatibility.
-5. Set it to 120 Hz in SteamVR's settings for the game.
+2. Exit Steam fully.
+3. Download the [installer ZIP](https://github.com/astromaddie/ricochet-vr/releases), extract it on the Frame and open a terminal in the extracted folder. Run `bash install-ricochetvr.sh`.
+4. Start Steam and open Ricochet VR from your library.
 
-To update, replace the files in that folder. Your settings and downloaded maps are in `~/.local/share/RicochetVR`. The launcher only reads Steam's copy of Ricochet and never writes to it.
+The program goes in `~/Games/RicochetVR` and runs at 120 Hz. Your settings and downloaded maps are in `~/.local/share/RicochetVR`. The game only reads Steam's copy of Ricochet and never writes to it.
+
+To update, run the installer from a newer ZIP. It keeps the previous version beside the new one and backs up the Steam files it changes. Use `--check` to only check the download, or `--no-shortcut` to leave Steam's files alone and add the game yourself. To uninstall, remove the shortcut and the program folder.
 
 ## Controls
 
@@ -61,6 +46,21 @@ Some servers run Valve Anti-Cheat, and the game asks before it joins one. This i
 With 7 bots in `rc_devil` I get a steady 120 fps at 2160 × 2160 per eye. A frame takes about 2.2 ms of GPU time and 2.5 ms of CPU time.
 
 [The Frame notes](docs/STEAM_FRAME.md) have the settings, how the throwing and the network parts work, and how to test it without a headset. If you're porting another Half-Life engine game, [the Steam helper](steam-helper/README.md) is written so you can reuse it.
+
+## Build
+
+I use Ubuntu 24.04 in WSL. Clone it on the Linux side, because Windows line endings stop the patches from applying.
+
+```sh
+sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu cmake ninja-build python3 curl unzip rsync git
+git clone https://github.com/astromaddie/ricochet-vr.git
+cd ricochet-vr
+git submodule update --init --recursive
+python3 native/sysroot_arm64.py
+sh native/build.sh
+```
+
+`sysroot_arm64.py` downloads the ARM64 libraries it links against from Ubuntu and checks them. The finished game ends up in `~/build/ricochet-vr/frame/package`. To pack it with the installer, run `python3 release/make_release.py VERSION PACKAGE OUT`.
 
 ## Credits and licences
 

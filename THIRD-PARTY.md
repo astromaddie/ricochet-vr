@@ -6,7 +6,7 @@
 | Xash3D FWGS with Team Beef's VR code | 50a5e77d | GPLv3 | [Team-Beef-Studios/xash3d-fwgs](https://github.com/Team-Beef-Studios/xash3d-fwgs) |
 | `cl_steam.c` in `engine.patch` | based on Xash3D FWGS's | GPLv3 | Alibek Omarov and SNMetamorph |
 | mainui_cpp | cf2714b7 | GPLv2 or later | [Team-Beef-Studios/mainui_cpp](https://github.com/Team-Beef-Studios/mainui_cpp) |
-| MiniUTL | fd715cd | BSD 3-clause | [FWGS/MiniUTL](https://github.com/FWGS/MiniUTL) |
+| MiniUTL, inside mainui_cpp | 66bb8ce | BSD 3-clause | [FWGS/MiniUTL](https://github.com/FWGS/MiniUTL) |
 | SDL | 2.32.2 | zlib | [libsdl-org/SDL](https://github.com/libsdl-org/SDL) |
 | Ricobot, the basis for the bots | 2004 | BSD 3-clause, below | Wei Mingzhi |
 

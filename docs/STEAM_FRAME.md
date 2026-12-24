@@ -8,8 +8,9 @@ It's a Linux ARM64 program that draws with desktop GL (Zink on Turnip) and talks
 | --- | --- |
 | `game` | Valve's Ricochet client and server with tracked hands, bots and a new HUD |
 | `native` | The build scripts, the launcher and my patches for the engine and menu |
+| `release` | The installer and the script that packs it |
 | `steam-helper` | Steam sign-in and server lists |
-| `3rdparty` | The engine, menu, MiniUTL and SDL, as submodules |
+| `3rdparty` | The engine, menu and SDL, as submodules |
 
 `build.sh` copies the sources to the build folder and applies `native/patches` there, so the submodules stay as they are. The last step, `check_abi.py`, fails if a file needs a newer glibc or a library SteamOS doesn't have.
 
