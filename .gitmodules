@@ -1,23 +1,6 @@
-[submodule "Projects/Android/jni/src/hlsdk-xash3d"]
-	path = Projects/Android/jni/src/hlsdk-xash3d
-	url = https://github.com/DrBeef/hlsdk-xash3d
-	branch = master
-	
-[submodule "Projects/Android/jni/src/hlsdk-xash3d-opfor"]
-	path = Projects/Android/jni/src/hlsdk-xash3d-opfor
-	url = https://github.com/DrBeef/hlsdk-xash3d-opfor
-
-[submodule "Projects/Android/jni/src/hlsdk-xash3d_aomdc"]
-	path = Projects/Android/jni/src/hlsdk-xash3d_aomdc
-	url = https://github.com/DrBeef/hlsdk-xash3d_aomdc
-	
-[submodule "Projects/Android/jni/src/hlsdk-xash3d_theyhunger"]
-	path = Projects/Android/jni/src/hlsdk-xash3d_theyhunger
-	url = https://github.com/DrBeef/hlsdk-xash3d_theyhunger
 [submodule "3rdparty/xash3d-fwgs"]
 	path = 3rdparty/xash3d-fwgs
-	url = https://github.com/astromaddie/cs-vr-xash3d.git
-	branch = steam-frame
+	url = https://github.com/Team-Beef-Studios/xash3d-fwgs
 [submodule "3rdparty/mainui_cpp"]
 	path = 3rdparty/mainui_cpp
 	url = https://github.com/Team-Beef-Studios/mainui_cpp

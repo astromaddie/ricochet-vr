@@ -3,8 +3,7 @@
 
 FOLDER is Steam's own art for the Ricochet you own, appcache/librarycache/60 in the Steam folder. OUT gets
 header.jpg, capsule.jpg and hero.jpg from there, and icon.png with the R of the logo over the ring on the
-capsule (256x256 and under 30 KB, or SteamVR shows a grey box). frame.sh takes OUT as FRAME_ART. Don't commit
-the pictures.
+capsule (256x256 and under 30 KB, or SteamVR shows a grey box). Don't commit the pictures.
 """
 from pathlib import Path
 import shutil

@@ -643,6 +643,31 @@ index 9929f267..368f8375 100644
  			Host_AbortCurrentFrame ();
  			break;
  		case svc_event:
+diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_render.c b/3rdparty/xash3d-fwgs/engine/client/cl_render.c
+index 2cdf97a1..8047941d 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/cl_render.c
++++ b/3rdparty/xash3d-fwgs/engine/client/cl_render.c
+@@ -14,6 +14,9 @@ GNU General Public License for more details.
+ */
+ 
+ #include "common.h"
++#ifdef XASH_STEAM_FRAME
++#include "platform/steamframe/frame.h"
++#endif
+ #include "client.h"
+ #include "library.h"
+ #include "platform/platform.h"
+@@ -223,6 +226,10 @@ intptr_t CL_RenderGetParm( const int parm, const int arg, const qboolean checkRe
+ 			return (intptr_t)CL_GetDynamicLight( 0 );
+ 		case PARM_GET_ELIGHTS_PTR:
+ 			return (intptr_t)CL_GetEntityLight( 0 );
++#ifdef XASH_STEAM_FRAME
++		case PARM_GET_FRAME_EYE_PTR:
++			return (intptr_t)Frame_EyePtr();
++#endif
+ 		}
+ 	}
+ 	return 0;
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_steam.c b/3rdparty/xash3d-fwgs/engine/client/cl_steam.c
 new file mode 100644
 index 00000000..8e235204
@@ -963,10 +988,33 @@ index 00000000..8e235204
 +	SteamBroker_Close();
 +}
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_view.c b/3rdparty/xash3d-fwgs/engine/client/cl_view.c
-index b5250b06..c41a6bb4 100644
+index 7e72e126..c41a6bb4 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_view.c
 +++ b/3rdparty/xash3d-fwgs/engine/client/cl_view.c
-@@ -524,6 +524,55 @@ static void R_ShowTree( void )
+@@ -14,6 +14,10 @@ GNU General Public License for more details.
+ */
+ 
+ #include <VrRenderer.h>
++#ifdef XASH_STEAM_FRAME
++#include "platform/steamframe/frame.h"
++void Host_VRWeaponCrosshair( bool zoomed );
++#endif
+ #include "common.h"
+ #include "client.h"
+ #include "const.h"
+@@ -396,6 +400,11 @@ void V_RenderView( void )
+ 
+ 	V_CalcViewRect ();	// compute viewport rectangle
+ 	V_SetRefParams( &rp );
++#ifdef XASH_STEAM_FRAME
++	// The second eye draws the same moment again. Zero would mean paused to the client.
++	if( Frame_IsStereo() && Frame_LastEye( ))
++		rp.frametime = 0.000001f;
++#endif
+ 	V_SetupViewModel ();
+ 	ref.dllFuncs.R_Set2DMode( false );
+ 	SCR_DirtyScreen();
+@@ -515,6 +524,55 @@ static void R_ShowTree( void )
  	Con_NPrintf( 0, "max recursion %d\n", world.max_recursion );
  }
  
@@ -1022,7 +1070,7 @@ index b5250b06..c41a6bb4 100644
  /*
  ==================
  V_PostRender
-@@ -537,17 +586,7 @@ void V_PostRender( void )
+@@ -528,20 +586,30 @@ void V_PostRender( void )
  	ref.dllFuncs.R_AllowFog( false );
  	ref.dllFuncs.R_Set2DMode( true );
  
@@ -1041,14 +1089,41 @@ index b5250b06..c41a6bb4 100644
  
  	if( cls.state == ca_active && cls.signon == SIGNONS && cls.scrshot_action != scrshot_mapshot )
  	{
-@@ -570,6 +609,7 @@ void V_PostRender( void )
- 			}
- 		}
- #endif
++#ifdef XASH_STEAM_FRAME
++		if( Frame_IsStereo( ))
++		{
++			const bool zoomed = Cvar_VariableValue( "vr_zoomed" ) > 0 && Cvar_VariableValue( "vr_zoomfix" ) <= 0;
++
++			// each eye puts the crosshair with its own matrices, from this frame
++			Host_VRWeaponCrosshair( zoomed );
++
++			// the scope picture is a square around the middle, and an eye sees past its edges
++			if( zoomed && cl.local.scr_fov <= 40.0f )
++			{
++				const float w = refState.width, h = refState.height;
++				ref.dllFuncs.FillRGBA( kRenderTransTexture, -w, -h, w, h * 3, 0, 0, 0, 255 );
++				ref.dllFuncs.FillRGBA( kRenderTransTexture, w, -h, w, h * 3, 0, 0, 0, 255 );
++				ref.dllFuncs.FillRGBA( kRenderTransTexture, 0, -h, w, h, 0, 0, 0, 255 );
++				ref.dllFuncs.FillRGBA( kRenderTransTexture, 0, h, w, h, 0, 0, 0, 255 );
++			}
++		}
++#endif
 +		SPR_StartVRHud();
  		SCR_TileClear();
  		CL_DrawHUD( CL_ACTIVE );
  		VGui_Paint();
+@@ -582,7 +650,11 @@ void V_PostRender( void )
+ 	SCR_MakeScreenShot();
+ 	ref.dllFuncs.R_AllowFog( true );
+ 
++#ifdef XASH_STEAM_FRAME
++	qboolean leftEye = !Frame_LastEye(); // a menu frame only has the one pass
++#else
+ 	qboolean leftEye = Cvar_VariableValue("vr_stereo_side") == 0;
++#endif
+ 	if (!leftEye) {
+ 		Platform_SetTimer( 0.0f );
+ 		ref.dllFuncs.R_EndFrame();
 diff --git a/3rdparty/xash3d-fwgs/engine/client/client.h b/3rdparty/xash3d-fwgs/engine/client/client.h
 index b9b5217f..ebda9d1e 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/client.h
@@ -1161,11 +1236,26 @@ index d5132ca9..0a3621fe 100644
  void Host_VRMovementEntity( bool zoomed, vec3_t handPosition, vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponPosition );
  void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponAngles, float thumbstickX, float thumbstickY );
  void Host_VRRotations( bool zoomed, vec3_t handAngles, vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponAngles, float thumbstickX, float thumbstickY );
+diff --git a/3rdparty/xash3d-fwgs/engine/common/host.c b/3rdparty/xash3d-fwgs/engine/common/host.c
+index 0b2fa7c3..30a41452 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/host.c
++++ b/3rdparty/xash3d-fwgs/engine/common/host.c
+@@ -643,7 +643,9 @@ static double Host_CalcFPS( void )
+ 	{
+ 		fps = sys_ticrate.value;
+ 	}
+-#if !XASH_DEDICATED
++#ifdef XASH_STEAM_FRAME
++	else return 0.0; // xrWaitFrame sets the pace
++#elif !XASH_DEDICATED
+ 	else if( CL_IsPlaybackDemo() || CL_IsRecordDemo( )) // NOTE: we should play demos with same fps as it was recorded
+ 	{
+ 		fps = CL_GetDemoFramerate();
 diff --git a/3rdparty/xash3d-fwgs/engine/common/host_vr.c b/3rdparty/xash3d-fwgs/engine/common/host_vr.c
-index 1086c788..59f00751 100644
+index 0f61bccf..59f00751 100644
 --- a/3rdparty/xash3d-fwgs/engine/common/host_vr.c
 +++ b/3rdparty/xash3d-fwgs/engine/common/host_vr.c
-@@ -15,6 +15,7 @@ GNU General Public License for more details.
+@@ -15,11 +15,15 @@ GNU General Public License for more details.
  
  #if !XASH_WIN32
  #include <unistd.h> // fork
@@ -1173,7 +1263,15 @@ index 1086c788..59f00751 100644
  #include <stdbool.h>
  #include <VrBase.h>
  #include <VrInput.h>
-@@ -36,6 +37,9 @@ CVAR_DEFINE_AUTO( vr_camera_y, "0", FCVAR_MOVEVARS, "Offset y of the camera" );
+ #include <VrHaptics.h>
+ #include <VrRenderer.h>
++#ifdef XASH_STEAM_FRAME
++#include "platform/steamframe/frame.h"
++#endif
+ 
+ #endif
+ #include "common.h"
+@@ -33,6 +37,9 @@ CVAR_DEFINE_AUTO( vr_camera_y, "0", FCVAR_MOVEVARS, "Offset y of the camera" );
  CVAR_DEFINE_AUTO( vr_camera_z, "0", FCVAR_MOVEVARS, "Offset z of the camera" );
  CVAR_DEFINE_AUTO( vr_force2d, "0", FCVAR_MOVEVARS, "Is the client forcing 2D UI mode?" );
  CVAR_DEFINE_AUTO( vr_gamemode, "0", FCVAR_MOVEVARS, "Are we in the 3D VR mode?" );
@@ -1183,7 +1281,7 @@ index 1086c788..59f00751 100644
  CVAR_DEFINE_AUTO( vr_hand_active, "0", FCVAR_MOVEVARS, "Hand action active" );
  CVAR_DEFINE_AUTO( vr_hand_click, "0", FCVAR_MOVEVARS, "Hand aiming click" );
  CVAR_DEFINE_AUTO( vr_hand_stretch, "0", FCVAR_MOVEVARS, "Hand aiming with arm stretch" );
-@@ -95,19 +99,19 @@ CVAR_DEFINE_AUTO( vr_zoom_by_motion, "0", FCVAR_MOVEVARS, "Flag if the scene zoo
+@@ -92,19 +99,19 @@ CVAR_DEFINE_AUTO( vr_zoom_by_motion, "0", FCVAR_MOVEVARS, "Flag if the scene zoo
  CVAR_DEFINE_AUTO( vr_6dof, "1", FCVAR_ARCHIVE, "Use 6DoF world tracking" );
  CVAR_DEFINE_AUTO( vr_arm_length, "3", FCVAR_ARCHIVE, "Arm length constant" );
  CVAR_DEFINE_AUTO( vr_button_alt, "vr_button_x", FCVAR_ARCHIVE, "Button to active alternative mapping" );
@@ -1213,7 +1311,7 @@ index 1086c788..59f00751 100644
  CVAR_DEFINE_AUTO( vr_button_trigger_right, "+attack", FCVAR_ARCHIVE, "Controller mapping" );
  CVAR_DEFINE_AUTO( vr_button_a_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
  CVAR_DEFINE_AUTO( vr_button_b_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
-@@ -115,26 +119,33 @@ CVAR_DEFINE_AUTO( vr_button_x_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
+@@ -112,25 +119,36 @@ CVAR_DEFINE_AUTO( vr_button_x_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
  CVAR_DEFINE_AUTO( vr_button_y_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
  CVAR_DEFINE_AUTO( vr_button_grip_left_alt, "+voicerecord", FCVAR_ARCHIVE, "Controller mapping" );
  CVAR_DEFINE_AUTO( vr_button_thumbstick_press_left_alt, "", FCVAR_ARCHIVE, "Controller mapping" );
@@ -1250,13 +1348,15 @@ index 1086c788..59f00751 100644
  CVAR_DEFINE_AUTO( vr_refreshrate, "0", FCVAR_ARCHIVE, "1=force 90hz refresh rate" );
 +#endif
  CVAR_DEFINE_AUTO( vr_righthand, "1", FCVAR_ARCHIVE, "Use right hand mapping" );
- #ifdef XASH_STEAM_FRAME
--CVAR_DEFINE_AUTO( vr_supersampling, "1.25", FCVAR_ARCHIVE, "Game rendering resolution, 1 is 1728 pixels per eye" );
++#ifdef XASH_STEAM_FRAME
 +CVAR_DEFINE_AUTO( vr_eye_size, "2160", FCVAR_ARCHIVE, "Pixels across each eye, from the next start" );
- #else
++#else
  CVAR_DEFINE_AUTO( vr_supersampling, "1.1", FCVAR_ARCHIVE, "Game rendering resolution" );
- #endif
-@@ -149,6 +160,8 @@ vec2_t vr_input = {};
++#endif
+ CVAR_DEFINE_AUTO( vr_vignette, "0", FCVAR_ARCHIVE, "1=enable comfort vignette" );
+ CVAR_DEFINE_AUTO( vr_walkdirection, "1", FCVAR_ARCHIVE, "0=direction from controller, 1=direction from HMD" );
+ CVAR_DEFINE_AUTO( vr_weapon_restore, "1", FCVAR_ARCHIVE, "0=keep models/alignment, 1=restore models/alignment" );
+@@ -142,6 +160,8 @@ vec2_t vr_input = {};
  bool vr_ducked = false;
  extern bool sdl_keyboard_requested;
  
@@ -1265,7 +1365,7 @@ index 1086c788..59f00751 100644
  void Host_VRInit( void )
  {
  	Cvar_RegisterVariable( &vr_camera_x );
-@@ -156,6 +169,9 @@ void Host_VRInit( void )
+@@ -149,6 +169,9 @@ void Host_VRInit( void )
  	Cvar_RegisterVariable( &vr_camera_z );
  	Cvar_RegisterVariable( &vr_force2d );
  	Cvar_RegisterVariable( &vr_gamemode );
@@ -1275,7 +1375,7 @@ index 1086c788..59f00751 100644
  	Cvar_RegisterVariable( &vr_hand_active );
  	Cvar_RegisterVariable( &vr_hand_click );
  	Cvar_RegisterVariable( &vr_hand_stretch );
-@@ -186,7 +202,9 @@ void Host_VRInit( void )
+@@ -179,7 +202,9 @@ void Host_VRInit( void )
  	Cvar_RegisterVariable( &vr_player_pos_z );
  	Cvar_RegisterVariable( &vr_player_pitch );
  	Cvar_RegisterVariable( &vr_player_yaw );
@@ -1285,7 +1385,7 @@ index 1086c788..59f00751 100644
  	Cvar_RegisterVariable( &vr_righthand );
  	Cvar_RegisterVariable( &vr_shielded );
  	Cvar_RegisterVariable( &vr_spectator );
-@@ -194,6 +212,9 @@ void Host_VRInit( void )
+@@ -187,6 +212,9 @@ void Host_VRInit( void )
  	Cvar_RegisterVariable( &vr_thumbstick_deadzone_left );
  	Cvar_RegisterVariable( &vr_thumbstick_deadzone_right );
  	Cvar_RegisterVariable( &vr_thumbstick_swap );
@@ -1295,7 +1395,7 @@ index 1086c788..59f00751 100644
  	Cvar_RegisterVariable( &vr_turn_angle );
  	Cvar_RegisterVariable( &vr_turn_type );
  	Cvar_RegisterVariable( &vr_weapon_anim );
-@@ -213,7 +234,11 @@ void Host_VRInit( void )
+@@ -206,7 +234,11 @@ void Host_VRInit( void )
  	Cvar_RegisterVariable( &vr_weapon_x );
  	Cvar_RegisterVariable( &vr_weapon_y );
  	Cvar_RegisterVariable( &vr_weapon_z );
@@ -1307,16 +1407,46 @@ index 1086c788..59f00751 100644
  	Cvar_RegisterVariable( &vr_vignette );
  	Cvar_RegisterVariable( &vr_vignette_amount );
  	Cvar_RegisterVariable( &vr_walkdirection );
-@@ -262,7 +287,7 @@ void Host_VRInit( void )
- 	// The screen size comes from the headset, so OpenXR has to be up before the video mode is set
- 	VR_SetPlatformFLag( VR_PLATFORM_VIEWPORT_SQUARE, true );
- 	VR_SetConfigFloat( VR_CONFIG_CANVAS_ASPECT, 4.0f / 3.0f );
--	VR_Init( NULL, "Counter-Strike VR", 1 );
+@@ -251,6 +283,12 @@ void Host_VRInit( void )
+ 	Cvar_RegisterVariable( &vr_zoomed );
+ 	Cvar_RegisterVariable( &vr_zoomfix );
+ 	Cvar_RegisterVariable( &vr_zoom_by_motion );
++#ifdef XASH_STEAM_FRAME
++	// The screen size comes from the headset, so OpenXR has to be up before the video mode is set
++	VR_SetPlatformFLag( VR_PLATFORM_VIEWPORT_SQUARE, true );
++	VR_SetConfigFloat( VR_CONFIG_CANVAS_ASPECT, 4.0f / 3.0f );
 +	VR_Init( NULL, "Ricochet VR", 1 );
- #endif
++#endif
  }
  
-@@ -319,12 +344,15 @@ void Host_VRClientFrame( void )
+ bool Host_VRInitFrame( void )
+@@ -276,13 +314,24 @@ bool Host_VRInitFrame( void )
+ 	VR_SetConfig(VR_CONFIG_MODE, mode);
+ 	Cvar_LazySet("vr_gamemode", gameMode ? 1 : 0);
+ 
++#ifdef XASH_STEAM_FRAME
++	const bool ready = VR_InitFrame(engine);
++	if (Frame_WantsQuit()) Sys_Quit("the headset session ended");
++	return ready;
++#else
+ 	return VR_InitFrame(engine);
++#endif
+ }
+ 
+ void Host_VRClientFrame( void )
+ {
+ 	engine_t* engine = VR_GetEngine();
+-	for (int eye = 0; eye < ovrMaxNumEyes; eye++) {
++#ifdef XASH_STEAM_FRAME
++	const int passes = Frame_Passes();
++#else
++	const int passes = ovrMaxNumEyes;
++#endif
++	for (int eye = 0; eye < passes; eye++) {
+ 		Cvar_SetValue("vr_stereo_side", eye);
+ 		VR_BeginFrame(engine, eye);
+ 		Host_ClientFrame();
+@@ -295,12 +344,15 @@ void Host_VRClientFrame( void )
  void Host_VRInputFrame( void )
  {
  	// Get VR input
@@ -1333,16 +1463,19 @@ index 1086c788..59f00751 100644
  	XrVector3f angles = XrQuaternionf_ToEulerAngles(weapon.orientation);
  	bool cursorActive = IN_VRIsActive(primaryController);
  	unsigned int lbuttons = IN_VRGetButtonState(secondaryController);
-@@ -373,7 +401,7 @@ void Host_VRInputFrame( void )
- #ifndef XASH_STEAM_FRAME // done for each eye in V_PostRender
+@@ -346,8 +398,10 @@ void Host_VRInputFrame( void )
+ 			right.x = vr_input[0];
+ 			right.y = vr_input[1];
+ 		}
++#ifndef XASH_STEAM_FRAME // done for each eye in V_PostRender
  		Host_VRWeaponCrosshair(zoomed && !zoomfix);
- #endif
 -		Host_VRMotionControls(zoomed, superzoomed, handActive, hmdAngles, handPosition, hmdPosition, weaponPosition);
++#endif
 +		Host_VRArmThrow(weaponPosition);
  		Host_VRMovementPlayer(hmdAngles, hmdPosition, weaponAngles, left.x, left.y);
  		Host_VRMovementEntity(zoomed && !zoomfix, handPosition, hmdAngles, hmdPosition, weaponPosition);
  		Host_VRRotations(zoomed && !zoomfix, handAngles, hmdAngles, hmdPosition, weaponAngles, right.x, right.y);
-@@ -427,13 +455,6 @@ bool Host_VRAdjustInput( vec3_t handAngles, vec3_t handPosition, vec3_t hmdAngle
+@@ -401,13 +455,6 @@ bool Host_VRAdjustInput( vec3_t handAngles, vec3_t handPosition, vec3_t hmdAngle
  	}
  	Cvar_SetValue("vr_hand_active", handActive ? 1 : 0);
  
@@ -1356,16 +1489,19 @@ index 1086c788..59f00751 100644
  	// Spectator behavior
  	if (Cvar_VariableValue("vr_spectator") > 0.5f) {
  		bool freecam = fabs(Cvar_VariableValue("vr_spectator") - 3) < 0.1f;
-@@ -553,7 +574,7 @@ bool Host_VRConfig()
+@@ -525,13 +572,22 @@ void Host_VRBUttonMaskThumbstick( float x, float y, unsigned int* buttons )
+ bool Host_VRConfig()
+ {
  	// Update refresh rate if needed
- #ifdef XASH_STEAM_FRAME
- 	static int lastRefreshRate = 0;
--	int currentRefreshRate = Frame_RefreshRate();
++#ifdef XASH_STEAM_FRAME
++	static int lastRefreshRate = 0;
 +	int currentRefreshRate = 120;
- #else
++#else
  	static int lastRefreshRate = 72;
  	int currentRefreshRate = Cvar_VariableValue("vr_refreshrate") > 0.5f ? 90 : 72;
-@@ -563,30 +584,27 @@ bool Host_VRConfig()
++#endif
+ 	if (lastRefreshRate != currentRefreshRate) {
+ 		VR_SetRefreshRate(currentRefreshRate);
  		lastRefreshRate = currentRefreshRate;
  	}
  
@@ -1376,24 +1512,7 @@ index 1086c788..59f00751 100644
  	// Update viewport if needed
  	static float lastMSAA = 1;
  	static float lastSupersampling = 1;
--#ifdef XASH_STEAM_FRAME
--	// The first swapchains already have the right size
--	static bool started = false;
--	if (!started) lastSupersampling = Cvar_VariableValue("vr_supersampling");
--	started = true;
--#endif
- 	bool gameMode = Cvar_VariableValue("vr_gamemode") > 0.5f;
- 	float currentMSAA = Cvar_VariableValue("vr_msaa") + 1.0f;
- 	float currentSupersampling = Cvar_VariableValue("vr_supersampling");
- 	if (gameMode && ((fabs(lastMSAA - currentMSAA) > 0.01f) || (fabs(lastSupersampling - currentSupersampling) > 0.01f))) {
- 		int width, height;
- 		VR_SetConfig(VR_CONFIG_VIEWPORT_MSAA, currentMSAA);
--#ifndef XASH_STEAM_FRAME // Frame_EyeSize reads the setting
- 		VR_SetConfigFloat(VR_CONFIG_VIEWPORT_SUPERSAMPLING, currentSupersampling);
--#endif
- 		VR_InitRenderer(VR_GetEngine(), false);
- 		VR_GetResolution(VR_GetEngine(), &width, &height);
- 		VID_SaveWindowSize( width, height, true );
+@@ -548,6 +604,7 @@ bool Host_VRConfig()
  		lastSupersampling = currentSupersampling;
  		lastMSAA = currentMSAA;
  	}
@@ -1401,7 +1520,7 @@ index 1086c788..59f00751 100644
  	static bool lastGameMode = true;
  	if (lastGameMode != gameMode) {
  		int width, height;
-@@ -600,14 +618,12 @@ bool Host_VRConfig()
+@@ -561,14 +618,12 @@ bool Host_VRConfig()
  	IN_VRSetDeadzone(Cvar_VariableValue("vr_thumbstick_deadzone_right"));
  	IN_VRSetSwapThumbsticks(Cvar_VariableValue("vr_thumbstick_swap") > 0.5);
  
@@ -1419,16 +1538,25 @@ index 1086c788..59f00751 100644
  
  	// Ensure voice input is enabled
  	Cvar_LazySet("sv_voicequality", 5);
-@@ -622,7 +638,7 @@ void Host_VRCursor( bool cursorActive, float x, float y, vec2_t cursor )
- #ifdef XASH_STEAM_FRAME
- 	// Where the controller's ray meets the menu
- 	float u, v;
--	Frame_MenuCursor(IN_VRGetPose(Cvar_VariableValue("cl_righthand") > 0 ? 1 : 0), &u, &v);
+@@ -580,6 +635,17 @@ bool Host_VRConfig()
+ 
+ void Host_VRCursor( bool cursorActive, float x, float y, vec2_t cursor )
+ {
++#ifdef XASH_STEAM_FRAME
++	// Where the controller's ray meets the menu
++	float u, v;
 +	Frame_MenuCursor(IN_VRGetPose(Cvar_VariableValue("vr_righthand") > 0 ? 1 : 0), &u, &v);
- 	cursor[0] = u * refState.width;
- 	cursor[1] = v * refState.height;
- 	VR_SetConfig(VR_CONFIG_MOUSE_X, cursor[0] - 6);
-@@ -648,9 +664,103 @@ void Host_VRCursor( bool cursorActive, float x, float y, vec2_t cursor )
++	cursor[0] = u * refState.width;
++	cursor[1] = v * refState.height;
++	VR_SetConfig(VR_CONFIG_MOUSE_X, cursor[0] - 6);
++	VR_SetConfig(VR_CONFIG_MOUSE_Y, refState.height - cursor[1] - 6);
++	VR_SetConfig(VR_CONFIG_MOUSE_SIZE, cursorActive && u >= 0 && u <= 1 && v >= 0 && v <= 1 ? 12 : 0);
++	return;
++#endif
+ 	// Calculate cursor position
+ 	float width = (float)VR_GetConfig(VR_CONFIG_VIEWPORT_WIDTH);
+ 	float height = (float)VR_GetConfig(VR_CONFIG_VIEWPORT_HEIGHT);
+@@ -598,9 +664,103 @@ void Host_VRCursor( bool cursorActive, float x, float y, vec2_t cursor )
  	VR_SetConfig(VR_CONFIG_MOUSE_SIZE, cursorActive ? 8 : 0);
  }
  
@@ -1532,7 +1660,7 @@ index 1086c788..59f00751 100644
  	if (strcmp(action, "+vr_left\n") == 0) vr_input[0] = -1;
  	else if (strcmp(action, "-vr_left\n") == 0) vr_input[0] = 0;
  	else if (strcmp(action, "+vr_right\n") == 0) vr_input[0] = 1;
-@@ -683,10 +793,6 @@ void Host_VRCustomCommand( char* action )
+@@ -633,10 +793,6 @@ void Host_VRCustomCommand( char* action )
  	} else if (strcmp(action, "-duck\n") == 0) {
  		Cbuf_AddText( action );
  		vr_ducked = false;
@@ -1543,7 +1671,7 @@ index 1086c788..59f00751 100644
  	} else {
  		Cbuf_AddText( action );
  	}
-@@ -723,7 +829,7 @@ void Host_VRHaptics( bool rightHanded, vec3_t weaponAngles )
+@@ -673,7 +829,7 @@ void Host_VRHaptics( bool rightHanded, vec3_t weaponAngles )
  
  	// Damage haptics
  	static int lastHealth = 0;
@@ -1552,7 +1680,7 @@ index 1086c788..59f00751 100644
  		int damage = lastHealth - cl.local.health;
  		float duration = (float)(damage) / 50.0f;
  		IN_VR_Vibrate(duration, 0, 100);
-@@ -821,153 +927,6 @@ bool Host_VRMenuInput( bool cursorActive, bool gameMode, bool swapped, int lbutt
+@@ -771,148 +927,6 @@ bool Host_VRMenuInput( bool cursorActive, bool gameMode, bool swapped, int lbutt
  	return pressedInUI;
  }
  
@@ -1571,12 +1699,7 @@ index 1086c788..59f00751 100644
 -	float weaponDZ = hmdPosition[1] - weaponPosition[1];
 -	float lenWeapon = fabs(weaponPosition[0]) + fabs(weaponPosition[2]);
 -	float forwardWeapon = weaponDX * sin(hmdYaw) + weaponDY * cos(hmdYaw);
--#ifdef XASH_STEAM_FRAME
--	// The limits below were tuned for one 72 Hz frame, so work from the real speed
--	float speed = fabs(lastLen - lenWeapon) / Q_max(host.frametime, 0.001f) / (72.0f * 72.0f);
--#else
 -	float speed = fabs(lastLen - lenWeapon) / (float)VR_GetRefreshRate();
--#endif
 -	float limit = Cvar_VariableValue("vr_arm_length") * 0.1f + 0.3f;
 -	const char* weapon = Cvar_VariableString("vr_weapon_pivot_name");
 -
@@ -1706,7 +1829,7 @@ index 1086c788..59f00751 100644
  void Host_VRMovementEntity( bool zoomed, vec3_t handPosition, vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponPosition )
  {
  	// Camera pushback
-@@ -1017,7 +976,8 @@ void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponA
+@@ -962,7 +976,8 @@ void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponA
  	currentPosition[0] = Cvar_VariableValue("vr_player_pos_x");
  	currentPosition[1] = Cvar_VariableValue("vr_player_pos_y");
  	currentPosition[2] = Cvar_VariableValue("vr_player_pos_z");
@@ -1716,17 +1839,40 @@ index 1086c788..59f00751 100644
  		Cvar_SetValue("vr_vignette_amount", 1);
  		VR_Recenter(VR_GetEngine());
  		reset = true;
-@@ -1030,7 +990,8 @@ void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponA
- #else
- 		const float frames72 = 1.0f;
- #endif
--		bool increase = VectorDistance(currentPosition, lastPosition) > scale * 0.1f * frames72;
+@@ -970,12 +985,18 @@ void Host_VRMovementPlayer( vec3_t hmdAngles, vec3_t hmdPosition, vec3_t weaponA
+ 
+ 	// Comfort vignette
+ 	if (Cvar_VariableValue("vr_vignette") > 0.5f) {
+-		bool increase = VectorDistance(currentPosition, lastPosition) > scale * 0.1f;
++#ifdef XASH_STEAM_FRAME
++		const float frames72 = host.frametime * 72.0f;
++#else
++		const float frames72 = 1.0f;
++#endif
 +		// Only for flights off the pads. The original's walking is faster than the usual limit.
 +		bool increase = cl.local.onground == -1 && VectorDistance(currentPosition, lastPosition) > scale * 0.1f * frames72;
  		float amount = Cvar_VariableValue("vr_vignette_amount");
  		if (increase)
  			amount = (amount + 1.0f) / 2.0f;
-@@ -1167,24 +1128,12 @@ void Host_VRRotations( bool zoomed, vec3_t handAngles, vec3_t hmdAngles, vec3_t
+ 		else if (amount > 0)
+-			amount -= 0.005f;
++			amount -= 0.005f * frames72;
+ 		else
+ 			amount = 0;
+ 		Cvar_SetValue("vr_vignette_amount", amount);
+@@ -1092,7 +1113,11 @@ void Host_VRRotations( bool zoomed, vec3_t handAngles, vec3_t hmdAngles, vec3_t
+ 	if (!spectateFPV && snapTurnDown && (smoothTurn || !lastSnapTurnDown)) {
+ 		float angle = Cvar_VariableValue("vr_turn_angle");
+ 		if (smoothTurn) {
++#ifdef XASH_STEAM_FRAME
++			angle *= 0.02f * 72.0f * host.frametime; // the same speed at any refresh rate
++#else
+ 			angle *= 0.02f;
++#endif
+ 		}
+ 		snapTurnStep = thumbstickX > 0 ? -angle : angle;
+ 		Cvar_SetValue("vr_vignette_amount", 1);
+@@ -1103,24 +1128,12 @@ void Host_VRRotations( bool zoomed, vec3_t handAngles, vec3_t hmdAngles, vec3_t
  	lastSnapTurnDown = snapTurnDown;
  	clgame.dllFuncs.pfnLookEvent( yaw, pitch );
  
@@ -1753,7 +1899,7 @@ index 1086c788..59f00751 100644
  }
  
  bool Host_VRWeaponCalibration( float thumbstickX, float thumbstickY )
-@@ -1235,54 +1184,5 @@ bool Host_VRWeaponCalibration( float thumbstickX, float thumbstickY )
+@@ -1171,49 +1184,5 @@ bool Host_VRWeaponCalibration( float thumbstickX, float thumbstickY )
  
  void Host_VRWeaponCrosshair( bool zoomed )
  {
@@ -1800,11 +1946,6 @@ index 1086c788..59f00751 100644
 -	if (!zoomed) {
 -		TriWorldToScreen(vecEnd, screenPos);
 -	}
--#ifdef XASH_STEAM_FRAME
--	// The 2D screen is moved to sit straight ahead of each eye, and this position isn't
--	screenPos[0] -= Frame_ScreenShift(0);
--	screenPos[1] -= Frame_ScreenShift(1);
--#endif
 -	Cvar_SetValue("vr_xhair_x", visible ? screenPos[0] : INT_MAX);
 -	Cvar_SetValue("vr_xhair_y", visible ? screenPos[1] : INT_MAX);
 +	// The client draws a mark in the world where the disc will hit, since discs fly level
@@ -2054,6 +2195,40 @@ index c80e8858..ea2e0452 100644
  
  #endif
  
+diff --git a/3rdparty/xash3d-fwgs/engine/platform/posix/sys_posix.c b/3rdparty/xash3d-fwgs/engine/platform/posix/sys_posix.c
+index 1244b27c..9a6c64db 100644
+--- a/3rdparty/xash3d-fwgs/engine/platform/posix/sys_posix.c
++++ b/3rdparty/xash3d-fwgs/engine/platform/posix/sys_posix.c
+@@ -146,8 +146,15 @@ void Posix_Daemonize( void )
+ 
+ }
+ 
++#ifdef XASH_STEAM_FRAME
++void Frame_RequestQuit( void );
++#endif
+ static void Posix_SigtermCallback( int signal )
+ {
++#ifdef XASH_STEAM_FRAME
++	Frame_RequestQuit(); // OpenXR and GL can't be closed from inside a signal, so leave at the next frame
++	return;
++#endif
+ 	string reason;
+ 	Con_Printf( reason, sizeof( reason ), "caught signal %d", signal );
+ 	Sys_Quit( reason );
+diff --git a/3rdparty/xash3d-fwgs/engine/platform/sdl/events.c b/3rdparty/xash3d-fwgs/engine/platform/sdl/events.c
+index 864bf16a..94a3128f 100644
+--- a/3rdparty/xash3d-fwgs/engine/platform/sdl/events.c
++++ b/3rdparty/xash3d-fwgs/engine/platform/sdl/events.c
+@@ -472,6 +472,9 @@ static void SDLash_EventHandler( SDL_Event *event )
+ 		break;
+ 
+ 	case SDL_WINDOWEVENT:
++#ifdef XASH_STEAM_FRAME
++		return; // the window only holds the GL context
++#endif
+ 		if( event->window.windowID != SDL_GetWindowID( host.hWnd ) )
+ 			return;
+ 
 diff --git a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c b/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
 index 31c0c65f..926ed64b 100644
 --- a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
@@ -2071,10 +2246,21 @@ index 31c0c65f..926ed64b 100644
  #endif // XASH_MESSAGEBOX == MSGBOX_SDL
  
 diff --git a/3rdparty/xash3d-fwgs/engine/platform/sdl/vid_sdl.c b/3rdparty/xash3d-fwgs/engine/platform/sdl/vid_sdl.c
-index a3e64706..f40dac3a 100644
+index 94019678..f40dac3a 100644
 --- a/3rdparty/xash3d-fwgs/engine/platform/sdl/vid_sdl.c
 +++ b/3rdparty/xash3d-fwgs/engine/platform/sdl/vid_sdl.c
-@@ -491,6 +491,10 @@ GL_UpdateSwapInterval
+@@ -19,6 +19,10 @@ GNU General Public License for more details.
+ #include "vid_common.h"
+ #include "platform/sdl/events.h"
+ 
++#ifdef XASH_STEAM_FRAME
++#include "VrRenderer.h"
++#include "platform/steamframe/frame.h"
++#endif
+ static vidmode_t *vidmodes = NULL;
+ static int num_vidmodes = 0;
+ static void GL_SetupAttributes( void );
+@@ -487,6 +491,10 @@ GL_UpdateSwapInterval
  */
  void GL_UpdateSwapInterval( void )
  {
@@ -2085,44 +2271,265 @@ index a3e64706..f40dac3a 100644
  #if SDL_VERSION_ATLEAST( 2, 0, 0 )
  	// disable VSync while level is loading
  	if( cls.state < ca_active )
-@@ -782,6 +786,7 @@ qboolean VID_CreateWindow( int width, int height, window_mode_t window_mode )
- 		Con_Printf( S_ERROR "couldn't make the GL context: %s\n", SDL_GetError( ));
- 		return false;
- 	}
+@@ -562,7 +570,11 @@ void VID_SaveWindowSize( int width, int height, qboolean maximized )
+ {
+ 	int render_w = width, render_h = height;
+ 
+-#if SDL_VERSION_ATLEAST( 2, 0, 0 )
++#ifdef XASH_STEAM_FRAME
++	VR_GetResolution( VR_GetEngine(), &width, &height ); // the hidden window's own size means nothing
++	render_w = width;
++	render_h = height;
++#elif SDL_VERSION_ATLEAST( 2, 0, 0 )
+ 	if( !glw_state.software )
+ 		SDL_GL_GetDrawableSize( host.hWnd, &render_w, &render_h );
+ 	else
+@@ -575,7 +587,9 @@ void VID_SaveWindowSize( int width, int height, qboolean maximized )
+ 
+ static qboolean VID_SetScreenResolution( int width, int height, window_mode_t window_mode )
+ {
+-#if SDL_VERSION_ATLEAST( 2, 0, 0 )
++#ifdef XASH_STEAM_FRAME
++	VID_SaveWindowSize( width, height, true );
++#elif SDL_VERSION_ATLEAST( 2, 0, 0 )
+ 	SDL_DisplayMode got;
+ 	Uint32 wndFlags = 0;
+ 
+@@ -763,7 +777,18 @@ VID_CreateWindow
+ qboolean VID_CreateWindow( int width, int height, window_mode_t window_mode )
+ {
+ 	string wndname;
+-#if SDL_VERSION_ATLEAST( 2, 0, 0 )
++#ifdef XASH_STEAM_FRAME
++	const qboolean maximized = true;
++
++	host.hWnd = Frame_CreateWindow( GI->title );
++	if( !host.hWnd || !GL_CreateContext() || !GL_UpdateContext( ))
++	{
++		Con_Printf( S_ERROR "couldn't make the GL context: %s\n", SDL_GetError( ));
++		return false;
++	}
 +	Frame_BindSpare(); // before the renderer clears anything
- 	host.status = HOST_FRAME; // a hidden window never gets the focus event that sets this
- #elif SDL_VERSION_ATLEAST( 2, 0, 0 )
++	host.status = HOST_FRAME; // a hidden window never gets the focus event that sets this
++#elif SDL_VERSION_ATLEAST( 2, 0, 0 )
  	qboolean maximized = vid_maximized.value != 0.0f;
+ 	Uint32 wndFlags = SDL_WINDOW_SHOWN | SDL_WINDOW_MOUSE_FOCUS;
+ 	int xpos, ypos;
+@@ -948,11 +973,16 @@ static void GL_SetupAttributes( void )
+ #endif // SDL_VERSION_ATLEAST( 2, 0, 0 )
+ 
+ 	ref.dllFuncs.GL_SetupAttributes( glw_state.safe );
++#ifdef XASH_STEAM_FRAME
++	Frame_SetContextAttributes();
++#endif
+ }
+ 
+ void GL_SwapBuffers( void )
+ {
+-#if SDL_VERSION_ATLEAST( 2, 0, 0 )
++#ifdef XASH_STEAM_FRAME
++	// the picture goes out through OpenXR
++#elif SDL_VERSION_ATLEAST( 2, 0, 0 )
+ 	SDL_GL_SwapWindow( host.hWnd );
+ #else // SDL_VERSION_ATLEAST( 2, 0, 0 )
+ 	SDL_Flip( host.hWnd );
+@@ -1273,6 +1303,9 @@ R_Free_Video
+ */
+ void R_Free_Video( void )
+ {
++#ifdef XASH_STEAM_FRAME
++	Frame_Shutdown(); // needs the GL context
++#endif
+ 	GL_DeleteContext ();
+ 
+ 	VID_DestroyWindow ();
 diff --git a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame.h b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame.h
-index ab7572e1..17833474 100644
---- a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame.h
+new file mode 100644
+index 00000000..17833474
+--- /dev/null
 +++ b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame.h
-@@ -26,13 +26,16 @@ void Frame_CheckGraphicsRequirements( XrInstance instance, XrSystemId system );
- void Frame_ClearTarget( float r, float g, float b );
- void Frame_MakeSwapchain( XrSession session, ovrFramebuffer *fb, int width, int height, int samples );
- void Frame_DumpTarget( const ovrFramebuffer *fb, const char *path );
+@@ -0,0 +1,51 @@
++/*
++frame.h - Steam Frame: OpenXR on SteamVR with desktop OpenGL
++Copyright (C) 2026 Madison
++
++This program is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++*/
++#ifndef STEAMFRAME_FRAME_H
++#define STEAMFRAME_FRAME_H
++
++#include <stdbool.h>
++#include "VrBase.h"
++
++// frame_gl.c: everything that touches GLX or GL
++void Frame_SetContextAttributes( void ); // before the SDL window is made
++void *Frame_CreateWindow( const char *title ); // hidden, only there to carry the GLX context
++const void *Frame_GraphicsBinding( void );
++void Frame_CheckGraphicsRequirements( XrInstance instance, XrSystemId system );
++void Frame_ClearTarget( float r, float g, float b );
++void Frame_MakeSwapchain( XrSession session, ovrFramebuffer *fb, int width, int height, int samples );
++void Frame_DumpTarget( const ovrFramebuffer *fb, const char *path );
 +void Frame_BindSpare( void );       // the framebuffer for when there's nothing to draw into
 +void Frame_FreeSpare( void );
- void Frame_GpuBegin( void );
- void Frame_GpuEnd( void );
- double Frame_GpuMilliseconds( void ); // newest finished frame, negative if there's none
- 
- // frame_render.c
- int  Frame_EyeSize( void );
--int  Frame_RefreshRate( void );    // the rate to ask the runtime for
++void Frame_GpuBegin( void );
++void Frame_GpuEnd( void );
++double Frame_GpuMilliseconds( void ); // newest finished frame, negative if there's none
++
++// frame_render.c
++int  Frame_EyeSize( void );
 +int  Frame_Samples( void );         // for each pixel of the eye images
 +bool Frame_TestSwapInterval( void );
- bool Frame_LastEye( void );        // the current pass is the frame's last one
- bool Frame_IsStereo( void );
- int  Frame_Passes( void );         // 2 in the game, 1 when a flat picture is drawn
++bool Frame_LastEye( void );        // the current pass is the frame's last one
++bool Frame_IsStereo( void );
++int  Frame_Passes( void );         // 2 in the game, 1 when a flat picture is drawn
++float Frame_ScreenShift( int axis ); // where the head's forward direction is in this eye, in NDC
++void Frame_SelectPass( int pass );
++void Frame_MenuCursor( XrPosef aim, float *x, float *y ); // 0..1 from the top left of the menu
++bool Frame_WantsQuit( void );
++void Frame_RequestQuit( void );
++void Frame_SessionState( int state );
++const void *Frame_EyePtr( void );
++void Frame_Shutdown( void );       // swapchains, session, instance; the GL context goes after this
++
++#endif // STEAMFRAME_FRAME_H
 diff --git a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_gl.c b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_gl.c
-index e048c221..8295ce16 100644
---- a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_gl.c
+new file mode 100644
+index 00000000..8295ce16
+--- /dev/null
 +++ b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_gl.c
-@@ -122,6 +122,40 @@ void Frame_CheckGraphicsRequirements( XrInstance instance, XrSystemId system )
- Swapchains
- ================================================================================
- */
+@@ -0,0 +1,427 @@
++/*
++frame_gl.c - Steam Frame: GLX context, swapchains and render targets
++Copyright (C) 2026 Madison
++
++This program is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++*/
++#define GL_GLEXT_PROTOTYPES
++#include <GL/gl.h>
++#include <GL/glext.h>
++#include <GL/glx.h>
++#include <SDL.h>
++#include <stdarg.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#define XR_USE_PLATFORM_XLIB
++#define XR_USE_GRAPHICS_API_OPENGL
++#include "frame.h"
++#include "VrFramebuffer.h"
++
++static XrGraphicsBindingOpenGLXlibKHR binding;
++
++void Frame_Log( const char *format, ... )
++{
++	va_list args;
++	char line[1024];
++
++	va_start( args, format );
++	vsnprintf( line, sizeof( line ), format, args );
++	va_end( args );
++	line[strcspn( line, "\n" )] = 0;
++	fprintf( stderr, "[frame] %s\n", line );
++}
++
++void Frame_CheckXr( XrResult result, const char *call, int *logged )
++{
++	if( XR_SUCCEEDED( result ) || *logged >= 3 )
++		return;
++	( *logged )++;
++	Frame_Log( "error: %s returned %d", call, (int)result );
++}
++
++/*
++================================================================================
++Context
++================================================================================
++*/
++void Frame_SetContextAttributes( void )
++{
++	// Zink refuses a 4.5 or 4.6 compatibility context, and the renderer is fixed function
++	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 4 );
++	SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 3 );
++	SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY );
++}
++
++void *Frame_CreateWindow( const char *title )
++{
++	return SDL_CreateWindow( title, 0, 0, 64, 64, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN );
++}
++
++const void *Frame_GraphicsBinding( void )
++{
++	unsigned int id = 0;
++	int count = 0;
++
++	binding.type = XR_TYPE_GRAPHICS_BINDING_OPENGL_XLIB_KHR;
++	binding.xDisplay = glXGetCurrentDisplay();
++	binding.glxContext = glXGetCurrentContext();
++	binding.glxDrawable = glXGetCurrentDrawable();
++	if( !binding.xDisplay || !binding.glxContext || !binding.glxDrawable )
++	{
++		Frame_Log( "error: there's no current GLX context" );
++		exit( 1 );
++	}
++
++	glXQueryDrawable( binding.xDisplay, binding.glxDrawable, GLX_FBCONFIG_ID, &id );
++	int attributes[] = { GLX_FBCONFIG_ID, (int)id, None };
++	GLXFBConfig *configs = glXChooseFBConfig( binding.xDisplay, DefaultScreen( binding.xDisplay ), attributes, &count );
++	if( !configs || count != 1 )
++	{
++		Frame_Log( "error: no GLX config for the window" );
++		exit( 1 );
++	}
++	binding.glxFBConfig = configs[0];
++	XFree( configs );
++
++	XVisualInfo *visual = glXGetVisualFromFBConfig( binding.xDisplay, binding.glxFBConfig );
++	if( visual )
++	{
++		binding.visualid = visual->visualid;
++		XFree( visual );
++	}
++
++	Frame_Log( "GL %s, %s", glGetString( GL_VERSION ), glGetString( GL_RENDERER ));
++	return &binding;
++}
++
++void Frame_CheckGraphicsRequirements( XrInstance instance, XrSystemId system )
++{
++	PFN_xrGetOpenGLGraphicsRequirementsKHR get = NULL;
++	XrGraphicsRequirementsOpenGLKHR req = { XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_KHR };
++
++	OXR( xrGetInstanceProcAddr( instance, "xrGetOpenGLGraphicsRequirementsKHR", (PFN_xrVoidFunction *)&get ));
++	if( !get ) return;
++	OXR( get( instance, system, &req ));
++	Frame_Log( "runtime asks for GL %d.%d to %d.%d",
++		(int)XR_VERSION_MAJOR( req.minApiVersionSupported ), (int)XR_VERSION_MINOR( req.minApiVersionSupported ),
++		(int)XR_VERSION_MAJOR( req.maxApiVersionSupported ), (int)XR_VERSION_MINOR( req.maxApiVersionSupported ));
++}
++
++/*
++================================================================================
++Swapchains
++================================================================================
++*/
 +static bool CheckComplete( const char *what );
 +
 +static GLuint spare_framebuffer, spare_buffers[2];
@@ -2157,68 +2564,354 @@ index e048c221..8295ce16 100644
 +	spare_framebuffer = 0;
 +}
 +
- static int64_t ChooseFormat( XrSession session )
- {
- 	// The game writes display-ready colours, so an sRGB image with the write conversion off is right.
-@@ -213,7 +247,7 @@ void Frame_MakeSwapchain( XrSession session, ovrFramebuffer *fb, int width, int
- 		CheckComplete( "multisampled" );
- 	}
- 
--	glBindFramebuffer( GL_FRAMEBUFFER, 0 );
++static int64_t ChooseFormat( XrSession session )
++{
++	// The game writes display-ready colours, so an sRGB image with the write conversion off is right.
++	static const int64_t wanted[] = { GL_SRGB8_ALPHA8, GL_SRGB8, GL_RGBA8 };
++	int64_t formats[64];
++	uint32_t count = 0;
++
++	OXR( xrEnumerateSwapchainFormats( session, 64, &count, formats ));
++	for( size_t w = 0; w < sizeof( wanted ) / sizeof( wanted[0] ); w++ )
++	{
++		for( uint32_t i = 0; i < count; i++ )
++			if( formats[i] == wanted[w] ) return formats[i];
++	}
++	Frame_Log( "error: none of the %u swapchain formats suits", count );
++	return GL_SRGB8_ALPHA8;
++}
++
++static bool CheckComplete( const char *what )
++{
++	GLenum status = glCheckFramebufferStatus( GL_FRAMEBUFFER );
++	if( status == GL_FRAMEBUFFER_COMPLETE ) return true;
++	Frame_Log( "error: %s framebuffer is incomplete, 0x%x", what, status );
++	return false;
++}
++
++void Frame_MakeSwapchain( XrSession session, ovrFramebuffer *fb, int width, int height, int samples )
++{
++	GLint texture, renderbuffer;
++	XrSwapchainCreateInfo info = { XR_TYPE_SWAPCHAIN_CREATE_INFO };
++
++	// the renderer keeps its own record of what's bound, so leave the bindings as they were
++	glGetIntegerv( GL_TEXTURE_BINDING_2D, &texture );
++	glGetIntegerv( GL_RENDERBUFFER_BINDING, &renderbuffer );
++
++	memset( fb, 0, sizeof( *fb ));
++	fb->Width = fb->ColorSwapChain.Width = width;
++	fb->Height = fb->ColorSwapChain.Height = height;
++	fb->Multisamples = samples;
++
++	info.format = ChooseFormat( session );
++	info.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
++	info.sampleCount = 1;
++	info.width = width;
++	info.height = height;
++	info.faceCount = info.arraySize = info.mipCount = 1;
++	OXR( xrCreateSwapchain( session, &info, &fb->ColorSwapChain.Handle ));
++	OXR( xrEnumerateSwapchainImages( fb->ColorSwapChain.Handle, 0, &fb->TextureSwapChainLength, NULL ));
++
++	const uint32_t count = fb->TextureSwapChainLength;
++	if( !count )
++	{
++		Frame_Log( "error: no %dx%d swapchain", width, height );
++		exit( 1 );
++	}
++	fb->ColorSwapChainImage = calloc( count, sizeof( *fb->ColorSwapChainImage ));
++	fb->FrameBuffers = calloc( count, sizeof( GLuint ));
++	fb->DepthBuffers = calloc( 1, sizeof( GLuint )); // one is enough, each frame clears it
++	for( uint32_t i = 0; i < count; i++ )
++		fb->ColorSwapChainImage[i].type = XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR;
++	OXR( xrEnumerateSwapchainImages( fb->ColorSwapChain.Handle, count, &fb->TextureSwapChainLength,
++		(XrSwapchainImageBaseHeader *)fb->ColorSwapChainImage ));
++
++	glGenRenderbuffers( 1, fb->DepthBuffers );
++	glBindRenderbuffer( GL_RENDERBUFFER, fb->DepthBuffers[0] );
++	if( samples > 1 )
++		glRenderbufferStorageMultisample( GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, width, height );
++	else
++		glRenderbufferStorage( GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height );
++
++	glGenFramebuffers( count, fb->FrameBuffers );
++	for( uint32_t i = 0; i < count; i++ )
++	{
++		glBindFramebuffer( GL_FRAMEBUFFER, fb->FrameBuffers[i] );
++		glFramebufferTexture2D( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fb->ColorSwapChainImage[i].image, 0 );
++		if( samples <= 1 )
++			glFramebufferRenderbuffer( GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, fb->DepthBuffers[0] );
++		CheckComplete( "eye" );
++	}
++
++	if( samples > 1 )
++	{
++		glGenRenderbuffers( 1, fb->MsaaBuffers );
++		glBindRenderbuffer( GL_RENDERBUFFER, fb->MsaaBuffers[0] );
++		glRenderbufferStorageMultisample( GL_RENDERBUFFER, samples, (GLenum)info.format, width, height );
++		glGenFramebuffers( 1, &fb->MsaaFrameBuffer );
++		glBindFramebuffer( GL_FRAMEBUFFER, fb->MsaaFrameBuffer );
++		glFramebufferRenderbuffer( GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, fb->MsaaBuffers[0] );
++		glFramebufferRenderbuffer( GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, fb->DepthBuffers[0] );
++		CheckComplete( "multisampled" );
++	}
++
 +	Frame_BindSpare();
- 	glBindRenderbuffer( GL_RENDERBUFFER, renderbuffer );
- 	glBindTexture( GL_TEXTURE_2D, texture );
- 	Frame_Log( "swapchain %dx%d, format 0x%x, %u images, %d samples", width, height, (int)info.format, count, samples );
-@@ -267,7 +301,7 @@ void ovrFramebuffer_SetCurrent( ovrFramebuffer *fb )
- 
- void ovrFramebuffer_SetNone( void )
- {
--	glBindFramebuffer( GL_FRAMEBUFFER, 0 );
++	glBindRenderbuffer( GL_RENDERBUFFER, renderbuffer );
++	glBindTexture( GL_TEXTURE_2D, texture );
++	Frame_Log( "swapchain %dx%d, format 0x%x, %u images, %d samples", width, height, (int)info.format, count, samples );
++}
++
++static void DestroySwapchain( ovrFramebuffer *fb )
++{
++	if( !fb->TextureSwapChainLength ) return;
++	ovrFramebuffer_Release( fb );
++	glDeleteFramebuffers( fb->TextureSwapChainLength, fb->FrameBuffers );
++	glDeleteRenderbuffers( 1, fb->DepthBuffers );
++	if( fb->MsaaFrameBuffer )
++	{
++		glDeleteFramebuffers( 1, &fb->MsaaFrameBuffer );
++		glDeleteRenderbuffers( 1, fb->MsaaBuffers );
++	}
++	OXR( xrDestroySwapchain( fb->ColorSwapChain.Handle ));
++	free( fb->ColorSwapChainImage );
++	free( fb->FrameBuffers );
++	free( fb->DepthBuffers );
++	memset( fb, 0, sizeof( *fb ));
++}
++
++void ovrRenderer_Clear( ovrRenderer *renderer )
++{
++	memset( renderer, 0, sizeof( *renderer ));
++}
++
++void ovrRenderer_Create( XrSession session, ovrRenderer *renderer, bool multiview, int width, int height, int samples )
++{
++	renderer->Multiview = false;
++	for( int eye = 0; eye < ovrMaxNumEyes; eye++ )
++		Frame_MakeSwapchain( session, &renderer->FrameBuffer[eye], width, height, samples );
++	// the menu's 2D canvas is 4:3
++	Frame_MakeSwapchain( session, &renderer->Menu, width, width * 3 / 4, 1 );
++}
++
++void ovrRenderer_Destroy( ovrRenderer *renderer )
++{
++	glFinish(); // nothing may still be drawing into the images
++	for( int eye = 0; eye < ovrMaxNumEyes; eye++ )
++		DestroySwapchain( &renderer->FrameBuffer[eye] );
++	DestroySwapchain( &renderer->Menu );
++}
++
++void ovrFramebuffer_SetCurrent( ovrFramebuffer *fb )
++{
++	glBindFramebuffer( GL_FRAMEBUFFER, fb->MsaaFrameBuffer ? fb->MsaaFrameBuffer : fb->FrameBuffers[fb->TextureSwapChainIndex] );
++	glDisable( GL_FRAMEBUFFER_SRGB );
++}
++
++void ovrFramebuffer_SetNone( void )
++{
 +	Frame_BindSpare();
- }
- 
- void ovrFramebuffer_Resolve( ovrFramebuffer *fb )
++}
++
++void ovrFramebuffer_Resolve( ovrFramebuffer *fb )
++{
++	static const GLenum depth[] = { GL_DEPTH_STENCIL_ATTACHMENT };
++
++	if( fb->MsaaFrameBuffer )
++	{
++		glDisable( GL_SCISSOR_TEST );
++		glBindFramebuffer( GL_READ_FRAMEBUFFER, fb->MsaaFrameBuffer );
++		glBindFramebuffer( GL_DRAW_FRAMEBUFFER, fb->FrameBuffers[fb->TextureSwapChainIndex] );
++		glBlitFramebuffer( 0, 0, fb->Width, fb->Height, 0, 0, fb->Width, fb->Height, GL_COLOR_BUFFER_BIT, GL_NEAREST );
++		glBindFramebuffer( GL_FRAMEBUFFER, fb->MsaaFrameBuffer );
++	}
++	glInvalidateFramebuffer( GL_FRAMEBUFFER, 1, depth );
++}
++
++void ovrFramebuffer_Acquire( ovrFramebuffer *fb )
++{
++	XrSwapchainImageAcquireInfo acquire = { XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
++	XrSwapchainImageWaitInfo wait = { XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
++
++	// Host_Error jumps out of a frame half way, which leaves its image acquired
++	ovrFramebuffer_Release( fb );
++	OXR( xrAcquireSwapchainImage( fb->ColorSwapChain.Handle, &acquire, &fb->TextureSwapChainIndex ));
++	wait.timeout = XR_INFINITE_DURATION;
++	OXR( xrWaitSwapchainImage( fb->ColorSwapChain.Handle, &wait ));
++	fb->Acquired = true;
++}
++
++void ovrFramebuffer_Release( ovrFramebuffer *fb )
++{
++	XrSwapchainImageReleaseInfo release = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
++
++	if( !fb->Acquired ) return;
++	glFlush(); // hand the work over; a glFinish here would halve the frame rate
++	OXR( xrReleaseSwapchainImage( fb->ColorSwapChain.Handle, &release ));
++	fb->Acquired = false;
++}
++
++void ovrRenderer_MouseCursor( ovrRenderer *renderer, int x, int y, int sx, int sy )
++{
++	GLint viewport[4];
++
++	glGetIntegerv( GL_VIEWPORT, viewport );
++	glEnable( GL_SCISSOR_TEST );
++	glScissor( x, y, sx, sy );
++	glClearColor( 1.0f, 1.0f, 1.0f, 1.0f );
++	glClear( GL_COLOR_BUFFER_BIT );
++	glDisable( GL_SCISSOR_TEST );
++	glViewport( viewport[0], viewport[1], viewport[2], viewport[3] );
++}
++
++void Frame_ClearTarget( float r, float g, float b )
++{
++	glDisable( GL_SCISSOR_TEST );
++	glColorMask( GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE );
++	glClearColor( r, g, b, 1.0f );
++	glClear( GL_COLOR_BUFFER_BIT );
++}
++
++/*
++================================================================================
++Test support
++================================================================================
++*/
++void Frame_DumpTarget( const ovrFramebuffer *fb, const char *path )
++{
++	const size_t row = (size_t)fb->Width * 3;
++	unsigned char *pixels = malloc( row * fb->Height );
++	FILE *file = pixels ? fopen( path, "wb" ) : NULL;
++
++	if( file )
++	{
++		glBindFramebuffer( GL_READ_FRAMEBUFFER, fb->FrameBuffers[fb->TextureSwapChainIndex] );
++		glPixelStorei( GL_PACK_ALIGNMENT, 1 );
++		glReadPixels( 0, 0, fb->Width, fb->Height, GL_RGB, GL_UNSIGNED_BYTE, pixels );
++		fprintf( file, "P6\n%d %d\n255\n", fb->Width, fb->Height );
++		for( int y = fb->Height - 1; y >= 0; y-- )
++			fwrite( pixels + row * y, 1, row, file );
++		fclose( file );
++		Frame_Log( "dumped %s", path );
++	}
++	else Frame_Log( "error: couldn't dump %s", path );
++	free( pixels );
++}
++
++enum { QUERIES = 8 };
++static GLuint queries[QUERIES][2];
++static unsigned int query_head, query_tail;
++
++void Frame_GpuBegin( void )
++{
++	if( !queries[0][0] ) glGenQueries( QUERIES * 2, queries[0] );
++	if( query_head - query_tail < QUERIES )
++		glQueryCounter( queries[query_head % QUERIES][0], GL_TIMESTAMP );
++}
++
++void Frame_GpuEnd( void )
++{
++	if( query_head - query_tail < QUERIES )
++		glQueryCounter( queries[query_head++ % QUERIES][1], GL_TIMESTAMP );
++}
++
++double Frame_GpuMilliseconds( void )
++{
++	double ms = -1.0;
++
++	while( query_tail != query_head )
++	{
++		GLuint ready = 0;
++		GLuint64 start, end;
++		const GLuint *q = queries[query_tail % QUERIES];
++
++		glGetQueryObjectuiv( q[1], GL_QUERY_RESULT_AVAILABLE, &ready );
++		if( !ready ) break;
++		glGetQueryObjectui64v( q[0], GL_QUERY_RESULT, &start );
++		glGetQueryObjectui64v( q[1], GL_QUERY_RESULT, &end );
++		ms = (double)( end - start ) * 1e-6;
++		query_tail++;
++	}
++	return ms;
++}
 diff --git a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c
-index fba766bf..6b1d363e 100644
---- a/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c
+new file mode 100644
+index 00000000..6b1d363e
+--- /dev/null
 +++ b/3rdparty/xash3d-fwgs/engine/platform/steamframe/frame_render.c
-@@ -42,29 +42,67 @@ static volatile bool wants_quit; // set from the SIGTERM handler too
- static int current_pass, passes = 1;
- static float symmetric_half; // radians
- 
--// CSVR_TEST=render,timing,dump=300,exit=40
+@@ -0,0 +1,583 @@
++/*
++frame_render.c - Steam Frame: the OpenXR frame loop, eye views and the menu quad
++Copyright (C) 2026 Madison
++
++This program is free software: you can redistribute it and/or modify
++it under the terms of the GNU General Public License as published by
++the Free Software Foundation, either version 3 of the License, or
++(at your option) any later version.
++
++This program is distributed in the hope that it will be useful,
++but WITHOUT ANY WARRANTY; without even the implied warranty of
++MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++GNU General Public License for more details.
++*/
++#include <stdbool.h>
++#include <unistd.h>
++#include "VrBase.h"
++#include "VrInput.h"
++#include "VrMath.h"
++#include "VrRenderer.h"
++#include "common.h"
++#include "client.h"
++#include "server.h"
++#include "platform/platform.h"
++#include "frame.h"
++
++#define EYE_BASE       1728 // what SteamVR recommends for this headset at 100%
++#define MENU_DISTANCE  3.0f
++#define MENU_WIDTH     3.6f
++#define MENU_HEIGHT    ( MENU_WIDTH * 0.75f )
++
++extern XrView *projections;
++extern bool initialized, stageBoundsDirty;
++void VR_UpdateStageBounds( ovrApp *app );
++
++static ref_frame_eye_t frame_eye;
++static XrPosef head = { { 0, 0, 0, 1 }, { 0, 0, 0 } };
++static XrPosef menu_pose;
++static bool menu_placed;
++static bool stereo, should_render, frozen;
++static volatile bool wants_quit; // set from the SIGTERM handler too
++static int current_pass, passes = 1;
++static float symmetric_half; // radians
++
 +// RICOCHETVR_TEST=render,timing,dump=300,exit=40
 +// RICOCHETVR_TEST_COMMANDS=200:bot add|260:dump pad gives console commands that many frames into the map,
 +// and "dump NAME" saves both eyes as NAME_left.ppm and NAME_right.ppm
- static struct
- {
--	bool read, render, timing;
++static struct
++{
 +	bool read, render, timing, swapinterval;
- 	int dump, exit;
- 	double start;
--	int stereo_frames;
++	int dump, exit;
++	double start;
 +	int stereo_frames, map_frames;
 +	const char *commands;
 +	char dump_name[32];
- } test;
- 
- static void Test_Read( void )
- {
--	const char *env = getenv( "CSVR_TEST" ), *p;
++} test;
++
++static void Test_Read( void )
++{
 +	const char *env = getenv( "RICOCHETVR_TEST" ), *p;
- 
- 	test.read = true;
- 	test.start = Sys_DoubleTime();
++
++	test.read = true;
++	test.start = Sys_DoubleTime();
 +	test.commands = getenv( "RICOCHETVR_TEST_COMMANDS" );
- 	if( !env ) return;
- 	test.render = strstr( env, "render" ) != NULL;
- 	test.timing = strstr( env, "timing" ) != NULL;
++	if( !env ) return;
++	test.render = strstr( env, "render" ) != NULL;
++	test.timing = strstr( env, "timing" ) != NULL;
 +	test.swapinterval = strstr( env, "swapinterval" ) != NULL;
- 	if(( p = strstr( env, "dump=" ))) test.dump = atoi( p + 5 );
- 	if(( p = strstr( env, "exit=" ))) test.exit = atoi( p + 5 );
- 	Frame_Log( "test options: %s", env );
- }
- 
++	if(( p = strstr( env, "dump=" ))) test.dump = atoi( p + 5 );
++	if(( p = strstr( env, "exit=" ))) test.exit = atoi( p + 5 );
++	Frame_Log( "test options: %s", env );
++}
++
 +// RICOCHETVR_TEST=swapinterval keeps the engine's vsync calls, to compare with a build that leaves them out
 +bool Frame_TestSwapInterval( void )
 +{
@@ -2251,76 +2944,801 @@ index fba766bf..6b1d363e 100644
 +	}
 +}
 +
- /*
- ================================================================================
- Timing
-@@ -128,27 +166,27 @@ static void Timing_End( void )
- Settings
- ================================================================================
- */
++/*
++================================================================================
++Timing
++================================================================================
++*/
++#define TIMING_FRAMES 1200
++static struct
++{
++	float cpu[TIMING_FRAMES], gpu[TIMING_FRAMES], wait[TIMING_FRAMES];
++	int frames, gpus, missed, repeats;
++	double begin, window;
++	XrTime last_display;
++	XrDuration period;
++} timing;
++
++static int CompareFloat( const void *a, const void *b )
++{
++	const float x = *(const float *)a, y = *(const float *)b;
++	return ( x > y ) - ( x < y );
++}
++
++static float Percentile( float *values, int count, float p )
++{
++	if( count <= 0 ) return 0.0f;
++	qsort( values, count, sizeof( float ), CompareFloat );
++	return values[(int)( p * ( count - 1 ))];
++}
++
++static void Timing_End( void )
++{
++	const double now = Sys_DoubleTime();
++	const double gpu = Frame_GpuMilliseconds();
++
++	if( !test.timing || !stereo )
++	{
++		timing.frames = timing.gpus = timing.missed = 0;
++		timing.window = now;
++		return;
++	}
++
++	if( timing.frames < TIMING_FRAMES )
++		timing.cpu[timing.frames++] = ( now - timing.begin ) * 1000.0;
++	if( gpu >= 0.0 && timing.gpus < TIMING_FRAMES )
++		timing.gpu[timing.gpus++] = gpu;
++
++	if( now - timing.window < 5.0 ) return;
++	int players = 0, bots = 0;
++	if( SV_Active( )) SV_GetPlayerCount( &players, &bots );
++	Frame_Log( "timing: %.1f fps at %.0f Hz, %d of %d display frames missed, cpu %.2f/%.2f/%.2f ms, gpu %.2f/%.2f/%.2f ms (median/p95/p99), %dx%d, %d bots",
++		timing.frames / ( now - timing.window ), timing.period > 0 ? 1e9 / timing.period : 0.0,
++		timing.missed, timing.frames + timing.missed,
++		Percentile( timing.cpu, timing.frames, 0.5f ), Percentile( timing.cpu, timing.frames, 0.95f ), Percentile( timing.cpu, timing.frames, 0.99f ),
++		Percentile( timing.gpu, timing.gpus, 0.5f ), Percentile( timing.gpu, timing.gpus, 0.95f ), Percentile( timing.gpu, timing.gpus, 0.99f ),
++		VR_GetConfig( VR_CONFIG_VIEWPORT_WIDTH ), VR_GetConfig( VR_CONFIG_VIEWPORT_HEIGHT ), bots );
++	timing.frames = timing.gpus = timing.missed = 0;
++	timing.window = now;
++}
++
++/*
++================================================================================
++Settings
++================================================================================
++*/
 +int Frame_Samples( void )
 +{
 +	return Cvar_VariableValue( "vr_msaa" ) > 0.5f ? 4 : 1;
 +}
 +
- int Frame_EyeSize( void )
- {
- 	engine_t *engine = VR_GetEngine();
--	const char *env = getenv( "CSVR_EYE_SIZE" );
++int Frame_EyeSize( void )
++{
++	engine_t *engine = VR_GetEngine();
 +	const char *env = getenv( "RICOCHETVR_EYE_SIZE" );
- 	const int limit = engine->appState.ViewConfigurationView[0].maxImageRectWidth;
--	int size = env ? atoi( env ) : (int)( EYE_BASE * Cvar_VariableValue( "vr_supersampling" ) + 0.5f );
++	const int limit = engine->appState.ViewConfigurationView[0].maxImageRectWidth;
 +	int size = env ? atoi( env ) : Cvar_VariableInteger( "vr_eye_size" );
 +
 +	// a new size waits for the next start
 +	if( engine->appState.Renderer.FrameBuffer[0].Width > 0 ) return engine->appState.Renderer.FrameBuffer[0].Width;
- 
- 	// an absolute size, so SteamVR's own render scale doesn't stack on top of the game's
--	if( size < EYE_BASE ) size = EYE_BASE;
++
++	// an absolute size, so SteamVR's own render scale doesn't stack on top of the game's
 +	if( !env && size < EYE_BASE ) size = EYE_BASE;
- 	if( limit > 0 && size > limit ) size = limit;
- 	return size & ~3;
- }
- 
--int Frame_RefreshRate( void )
--{
--	const int value = Cvar_VariableInteger( "vr_refreshrate" );
--
--	if( value == 1 ) return 90; // what the option means on the other headsets
--	return value > 1 ? value : 120;
--}
--
- /*
- ================================================================================
- Views
-@@ -404,6 +442,7 @@ bool VR_InitFrame( engine_t *engine )
- 		return false;
- 	}
- 	Freeze( false );
++	if( limit > 0 && size > limit ) size = limit;
++	return size & ~3;
++}
++
++/*
++================================================================================
++Views
++================================================================================
++*/
++bool Frame_IsStereo( void ) { return stereo; }
++int Frame_Passes( void ) { return passes; }
++bool Frame_LastEye( void ) { return current_pass == passes - 1; }
++const void *Frame_EyePtr( void ) { return &frame_eye; }
++bool Frame_WantsQuit( void ) { return wants_quit; }
++void Frame_RequestQuit( void ) { wants_quit = true; }
++
++void Frame_SessionState( int state )
++{
++	static const char *names[] = { "unknown", "idle", "ready", "synchronized", "visible", "focused", "stopping", "loss pending", "exiting" };
++
++	Frame_Log( "session is %s", state >= 0 && state < 9 ? names[state] : "?" );
++	if( state == XR_SESSION_STATE_EXITING || state == XR_SESSION_STATE_LOSS_PENDING )
++		wants_quit = true;
++}
++
++float Frame_ScreenShift( int axis )
++{
++	if( !frame_eye.stereo ) return 0.0f;
++	if( axis == 0 ) return -( frame_eye.left + frame_eye.right ) / ( frame_eye.right - frame_eye.left );
++	return -( frame_eye.down + frame_eye.up ) / ( frame_eye.up - frame_eye.down );
++}
++
++// OpenXR is x right, y up, z back. Quake is x forward, y left, z up.
++static void ToQuake( XrVector3f v, float *out )
++{
++	out[0] = -v.z;
++	out[1] = -v.x;
++	out[2] = v.y;
++}
++
++void Frame_SelectPass( int pass )
++{
++	const XrView *view = &projections[pass];
++	const float degrees = symmetric_half * 2.0f * 180.0f / M_PI_F;
++	XrVector3f offset;
++
++	current_pass = pass;
++	memset( &frame_eye, 0, sizeof( frame_eye ));
++	frame_eye.eye = pass;
++	frame_eye.fov_x = frame_eye.fov_y = degrees;
++	if( !stereo ) return;
++
++	frame_eye.stereo = 1;
++	frame_eye.left = tanf( view->fov.angleLeft );
++	frame_eye.right = tanf( view->fov.angleRight );
++	frame_eye.up = tanf( view->fov.angleUp );
++	frame_eye.down = tanf( view->fov.angleDown );
++
++	const XrQuaternionf to_head = XrQuaternionf_Inverse( head.orientation );
++	const XrQuaternionf relative = XrQuaternionf_Multiply( to_head, view->pose.orientation );
++	offset.x = view->pose.position.x - head.position.x;
++	offset.y = view->pose.position.y - head.position.y;
++	offset.z = view->pose.position.z - head.position.z;
++	ToQuake( XrQuaternionf_Rotate( to_head, offset ), frame_eye.offset );
++	ToQuake( XrQuaternionf_Rotate( relative, (XrVector3f){ 0, 0, -1 } ), frame_eye.axis[0] );
++	ToQuake( XrQuaternionf_Rotate( relative, (XrVector3f){ -1, 0, 0 } ), frame_eye.axis[1] );
++	ToQuake( XrQuaternionf_Rotate( relative, (XrVector3f){ 0, 1, 0 } ), frame_eye.axis[2] );
++	frame_eye.canted = fabsf( relative.w ) < 0.999999f;
++}
++
++static void UpdateHead( void )
++{
++	const XrQuaternionf a = projections[0].pose.orientation;
++	XrQuaternionf b = projections[1].pose.orientation;
++	const float sign = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f ? -1.0f : 1.0f;
++	XrQuaternionf q = { a.x + b.x * sign, a.y + b.y * sign, a.z + b.z * sign, a.w + b.w * sign };
++	const float length = sqrtf( q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w );
++
++	if( length > 0.0f )
++	{
++		head.orientation.x = q.x / length;
++		head.orientation.y = q.y / length;
++		head.orientation.z = q.z / length;
++		head.orientation.w = q.w / length;
++	}
++	head.position.x = ( projections[0].pose.position.x + projections[1].pose.position.x ) * 0.5f;
++	head.position.y = ( projections[0].pose.position.y + projections[1].pose.position.y ) * 0.5f;
++	head.position.z = ( projections[0].pose.position.z + projections[1].pose.position.z ) * 0.5f;
++
++	symmetric_half = 0.0f;
++	for( int eye = 0; eye < 2; eye++ )
++	{
++		const XrFovf *f = &projections[eye].fov;
++		symmetric_half = fmaxf( symmetric_half, fmaxf( fabsf( f->angleLeft ), fabsf( f->angleRight )));
++		symmetric_half = fmaxf( symmetric_half, fmaxf( fabsf( f->angleUp ), fabsf( f->angleDown )));
++	}
++}
++
++static void PlaceMenu( void )
++{
++	const XrVector3f forward = XrQuaternionf_Rotate( head.orientation, (XrVector3f){ 0, 0, -1 } );
++	const float yaw = atan2f( -forward.x, -forward.z );
++
++	menu_pose.orientation = (XrQuaternionf){ 0, sinf( yaw * 0.5f ), 0, cosf( yaw * 0.5f ) };
++	menu_pose.position.x = head.position.x - sinf( yaw ) * MENU_DISTANCE;
++	menu_pose.position.y = head.position.y;
++	menu_pose.position.z = head.position.z - cosf( yaw ) * MENU_DISTANCE;
++	menu_placed = true;
++}
++
++void Frame_MenuCursor( XrPosef aim, float *x, float *y )
++{
++	const XrQuaternionf inverse = XrQuaternionf_Inverse( menu_pose.orientation );
++	const XrVector3f from = { aim.position.x - menu_pose.position.x, aim.position.y - menu_pose.position.y, aim.position.z - menu_pose.position.z };
++	const XrVector3f p = XrQuaternionf_Rotate( inverse, from );
++	const XrVector3f d = XrQuaternionf_Rotate( inverse, XrQuaternionf_Rotate( aim.orientation, (XrVector3f){ 0, 0, -1 } ));
++
++	*x = *y = -1.0f;
++	if( d.z > -0.01f || p.z <= 0.0f ) return; // pointing away from it
++	*x = 0.5f + ( p.x - d.x * p.z / d.z ) / MENU_WIDTH;
++	*y = 0.5f - ( p.y - d.y * p.z / d.z ) / MENU_HEIGHT;
++}
++
++XrPosef VR_GetView( int eye )
++{
++	return head;
++}
++
++/*
++================================================================================
++Frame loop
++================================================================================
++*/
++static void EndXrFrame( engine_t *engine, int count, const XrCompositionLayerBaseHeader **layers )
++{
++	XrFrameEndInfo info = { XR_TYPE_FRAME_END_INFO };
++
++	info.displayTime = engine->predictedDisplayTime;
++	info.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
++	info.layerCount = count;
++	info.layers = layers;
++	OXR( xrEndFrame( engine->appState.Session, &info ));
++}
++
++// Someone else is depending on this game carrying on
++static bool RemotePlayers( void )
++{
++	int players = 0, bots = 0;
++
++	if( !SV_Active( )) return cls.state >= ca_connected;
++	SV_GetPlayerCount( &players, &bots );
++	return players - bots > 1;
++}
++
++static void Freeze( bool freeze )
++{
++	if( frozen == freeze ) return;
++	frozen = freeze;
++	SNDDMA_Activate( !freeze );
++	Frame_Log( freeze ? "nothing to draw, holding the game" : "drawing again" );
++}
++
++bool VR_InitFrame( engine_t *engine )
++{
++	const enum VRMode mode = VR_GetConfig( VR_CONFIG_MODE );
++
++	if( !test.read ) Test_Read();
++	if( test.exit && Sys_DoubleTime() - test.start > test.exit )
++	{
++		Frame_Log( "test time is up" );
++		wants_quit = true;
++	}
++
++	if( ovrApp_HandleXrEvents( &engine->appState ))
++	{
++		VR_Recenter( engine );
++		menu_placed = false;
++	}
++	if( !engine->appState.SessionActive )
++	{
++		Freeze( true );
++		usleep( 10000 );
++		return false;
++	}
++	if( stageBoundsDirty )
++	{
++		VR_UpdateStageBounds( &engine->appState );
++		stageBoundsDirty = false;
++	}
++
++	XrFrameState state = { XR_TYPE_FRAME_STATE };
++	OXR( xrWaitFrame( engine->appState.Session, NULL, &state ));
++	engine->predictedDisplayTime = state.predictedDisplayTime;
++	timing.begin = Sys_DoubleTime();
++	timing.period = state.predictedDisplayPeriod;
++	if( timing.last_display && state.predictedDisplayPeriod > 0 )
++	{
++		const int steps = (int)(( state.predictedDisplayTime - timing.last_display + state.predictedDisplayPeriod / 2 ) / state.predictedDisplayPeriod );
++		if( steps > 1 ) timing.missed += steps - 1;
++	}
++	timing.last_display = state.predictedDisplayTime;
++
++	// Begin straight away. If Host_Error leaves before the client frame, the next xrWaitFrame would block for ever.
++	OXR( xrBeginFrame( engine->appState.Session, NULL ));
++
++	XrViewLocateInfo locate = { XR_TYPE_VIEW_LOCATE_INFO };
++	XrViewState view_state = { XR_TYPE_VIEW_STATE };
++	XrView views[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
++	uint32_t count = 0;
++	const XrViewStateFlags valid = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
++
++	locate.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
++	locate.displayTime = state.predictedDisplayTime;
++	locate.space = engine->appState.CurrentSpace;
++	OXR( xrLocateViews( engine->appState.Session, &locate, &view_state, 2, &count, views ));
++	if( count == 2 && ( view_state.viewStateFlags & valid ) == valid )
++	{
++		projections[0] = views[0]; // otherwise keep the last good ones
++		projections[1] = views[1];
++		UpdateHead();
++	}
++	else if( symmetric_half <= 0.0f )
++	{
++		EndXrFrame( engine, 0, NULL );
++		return false; // no view yet at all
++	}
++
++	static bool logged;
++	if( !logged )
++	{
++		logged = true;
++		for( int eye = 0; eye < 2; eye++ )
++		{
++			const XrView *v = &projections[eye];
++			Frame_Log( "eye %d: fov L %.3f R %.3f U %.3f D %.3f, position %.4f %.4f %.4f, orientation %.4f %.4f %.4f %.4f", eye,
++				v->fov.angleLeft, v->fov.angleRight, v->fov.angleUp, v->fov.angleDown,
++				v->pose.position.x, v->pose.position.y, v->pose.position.z,
++				v->pose.orientation.x, v->pose.orientation.y, v->pose.orientation.z, v->pose.orientation.w );
++		}
++	}
++
++	IN_VRInputFrame( engine );
++
++	stereo = mode == VR_MODE_STEREO_6DOF || mode == VR_MODE_STEREO_SCREEN;
++	passes = stereo ? 2 : 1;
++	VR_SetConfigFloat( VR_CONFIG_VIEWPORT_FOVX, symmetric_half * 2.0f * 180.0f / M_PI_F );
++	VR_SetConfigFloat( VR_CONFIG_VIEWPORT_FOVY, symmetric_half * 2.0f * 180.0f / M_PI_F );
++	Frame_SelectPass( 0 );
++	if( mode != VR_MODE_MONO_SCREEN ) menu_placed = false;
++	else if( !menu_placed ) PlaceMenu();
++
++	should_render = state.shouldRender || test.render;
++	if( !should_render && !RemotePlayers( ))
++	{
++		EndXrFrame( engine, 0, NULL );
++		Freeze( true );
++		return false;
++	}
++	Freeze( false );
 +	Test_Commands();
- 	return true;
- }
- 
-@@ -442,7 +481,10 @@ void VR_EndFrame( engine_t *engine, int pass )
- 		if( test.stereo_frames >= test.dump )
- 		{
- 			const XrView *v = &projections[pass];
--			Frame_DumpTarget( fb, pass ? "eye_right.ppm" : "eye_left.ppm" );
++	return true;
++}
++
++static ovrFramebuffer *PassTarget( engine_t *engine, int pass )
++{
++	if( VR_GetConfig( VR_CONFIG_MODE ) == VR_MODE_MONO_SCREEN )
++		return &engine->appState.Renderer.Menu;
++	return &engine->appState.Renderer.FrameBuffer[pass];
++}
++
++void VR_BeginFrame( engine_t *engine, int pass )
++{
++	ovrFramebuffer *fb = PassTarget( engine, pass );
++
++	Frame_SelectPass( pass );
++	if( pass == 0 && test.timing ) Frame_GpuBegin();
++	ovrFramebuffer_Acquire( fb );
++	ovrFramebuffer_SetCurrent( fb );
++	if( cls.state != ca_active ) Frame_ClearTarget( 0.0f, 0.0f, 0.0f );
++}
++
++void VR_EndFrame( engine_t *engine, int pass )
++{
++	ovrFramebuffer *fb = PassTarget( engine, pass );
++	const int cursor = VR_GetConfig( VR_CONFIG_MOUSE_SIZE );
++
++	ovrFramebuffer_SetCurrent( fb );
++	if( fb == &engine->appState.Renderer.Menu && cursor > 0 )
++		ovrRenderer_MouseCursor( &engine->appState.Renderer, VR_GetConfig( VR_CONFIG_MOUSE_X ), VR_GetConfig( VR_CONFIG_MOUSE_Y ), cursor, cursor );
++	ovrFramebuffer_Resolve( fb );
++	if( pass == passes - 1 && test.timing ) Frame_GpuEnd();
++
++	if( test.dump && stereo && cls.signon == SIGNONS )
++	{
++		if( pass == 0 ) test.stereo_frames++;
++		if( test.stereo_frames >= test.dump )
++		{
++			const XrView *v = &projections[pass];
 +			char name[64];
 +
 +			Q_snprintf( name, sizeof( name ), "%s_%s.ppm", test.dump_name[0] ? test.dump_name : "eye", pass ? "right" : "left" );
 +			Frame_DumpTarget( fb, name );
- 			Frame_Log( "dumped eye %d: fov %.5f %.5f %.5f %.5f, position %.5f %.5f %.5f, orientation %.5f %.5f %.5f %.5f", pass,
- 				v->fov.angleLeft, v->fov.angleRight, v->fov.angleUp, v->fov.angleDown,
- 				v->pose.position.x, v->pose.position.y, v->pose.position.z,
-@@ -537,4 +579,5 @@ void Frame_Shutdown( void )
- 		engine->appState.Instance = XR_NULL_HANDLE;
- 		Frame_Log( "closed OpenXR" );
- 	}
++			Frame_Log( "dumped eye %d: fov %.5f %.5f %.5f %.5f, position %.5f %.5f %.5f, orientation %.5f %.5f %.5f %.5f", pass,
++				v->fov.angleLeft, v->fov.angleRight, v->fov.angleUp, v->fov.angleDown,
++				v->pose.position.x, v->pose.position.y, v->pose.position.z,
++				v->pose.orientation.x, v->pose.orientation.y, v->pose.orientation.z, v->pose.orientation.w );
++			if( pass == 1 ) test.dump = 0;
++		}
++	}
++	else if( test.dump < 0 && fb == &engine->appState.Renderer.Menu && host.framecount > -test.dump )
++	{
++		Frame_DumpTarget( fb, "menu.ppm" );
++		test.dump = 0;
++	}
++
++	ovrFramebuffer_Release( fb );
++	ovrFramebuffer_SetNone();
++}
++
++void VR_FinishFrame( engine_t *engine )
++{
++	ovrRenderer *renderer = &engine->appState.Renderer;
++	const enum VRMode mode = VR_GetConfig( VR_CONFIG_MODE );
++	const bool menu = mode == VR_MODE_MONO_SCREEN;
++	XrCompositionLayerProjectionView eyes[2] = { { XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW }, { XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW } };
++	XrCompositionLayerProjection projection = { XR_TYPE_COMPOSITION_LAYER_PROJECTION };
++	XrCompositionLayerQuad quad = { XR_TYPE_COMPOSITION_LAYER_QUAD };
++	const XrCompositionLayerBaseHeader *layers[2];
++	int count = 0;
++
++	for( int eye = 0; eye < 2; eye++ )
++	{
++		ovrFramebuffer *fb = &renderer->FrameBuffer[stereo || menu ? eye : 0];
++
++		if( menu )
++		{
++			// SteamVR wants a projection layer even when the picture is all on the quad
++			ovrFramebuffer_Acquire( fb );
++			ovrFramebuffer_SetCurrent( fb );
++			Frame_ClearTarget( 0.02f, 0.02f, 0.025f );
++			ovrFramebuffer_Resolve( fb );
++			ovrFramebuffer_Release( fb );
++			ovrFramebuffer_SetNone();
++		}
++		eyes[eye].pose = projections[eye].pose;
++		eyes[eye].fov = projections[eye].fov;
++		if( !stereo && !menu ) // one flat picture for both, drawn with the symmetric field of view
++			eyes[eye].fov = (XrFovf){ -symmetric_half, symmetric_half, symmetric_half, -symmetric_half };
++		eyes[eye].subImage.swapchain = fb->ColorSwapChain.Handle;
++		eyes[eye].subImage.imageRect.extent.width = fb->Width;
++		eyes[eye].subImage.imageRect.extent.height = fb->Height;
++	}
++	projection.space = engine->appState.CurrentSpace;
++	projection.viewCount = 2;
++	projection.views = eyes;
++	layers[count++] = (const XrCompositionLayerBaseHeader *)&projection;
++
++	if( menu )
++	{
++		quad.space = engine->appState.CurrentSpace;
++		quad.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
++		quad.subImage.swapchain = renderer->Menu.ColorSwapChain.Handle;
++		quad.subImage.imageRect.extent.width = renderer->Menu.Width;
++		quad.subImage.imageRect.extent.height = renderer->Menu.Height;
++		quad.pose = menu_pose;
++		quad.size.width = MENU_WIDTH;
++		quad.size.height = MENU_HEIGHT;
++		layers[count++] = (const XrCompositionLayerBaseHeader *)&quad;
++	}
++
++	Timing_End();
++	EndXrFrame( engine, should_render ? count : 0, layers );
++
++	if( VR_GetConfig( VR_CONFIG_NEED_RECENTER ))
++	{
++		VR_SetConfig( VR_CONFIG_NEED_RECENTER, false );
++		VR_Recenter( engine );
++	}
++}
++
++void Frame_Shutdown( void )
++{
++	engine_t *engine = VR_GetEngine();
++
++	if( initialized ) VR_DestroyRenderer( engine );
++	if( engine->appState.Session != XR_NULL_HANDLE )
++	{
++		OXR( xrDestroySession( engine->appState.Session ));
++		engine->appState.Session = XR_NULL_HANDLE;
++	}
++	if( engine->appState.Instance != XR_NULL_HANDLE )
++	{
++		OXR( xrDestroyInstance( engine->appState.Instance ));
++		engine->appState.Instance = XR_NULL_HANDLE;
++		Frame_Log( "closed OpenXR" );
++	}
 +	Frame_FreeSpare();
++}
+diff --git a/3rdparty/xash3d-fwgs/engine/ref_api.h b/3rdparty/xash3d-fwgs/engine/ref_api.h
+index fe2fe8f1..ee8daecc 100644
+--- a/3rdparty/xash3d-fwgs/engine/ref_api.h
++++ b/3rdparty/xash3d-fwgs/engine/ref_api.h
+@@ -278,6 +278,21 @@ struct con_nprint_s;
+ struct engine_studio_api_s;
+ struct r_studio_interface_s;
+ 
++#ifdef XASH_STEAM_FRAME
++// The runtime's own view for the eye being drawn, relative to the head pose the game uses.
++// Quake axes: x forward, y left, z up. Offsets are in metres.
++typedef struct ref_frame_eye_s
++{
++	int   eye;          // 1 while the second eye draws the frame again
++	int   stereo;       // 0: a flat or mono picture, use the symmetric field of view
++	float left, right, up, down; // tangents; left and down are negative
++	float fov_x, fov_y; // the symmetric field of view handed to the game for this eye, in degrees
++	float offset[3];
++	float axis[3][3];   // the eye's forward, left and up in head space
++	int   canted;       // axis isn't the identity
++} ref_frame_eye_t;
++#endif
++
+ typedef enum
+ {
+ 	PARM_DEV_OVERVIEW      = -1,
+@@ -304,6 +319,9 @@ typedef enum
+ 	PARM_GET_LIGHTSTYLES_PTR = -20,
+ 	PARM_GET_DLIGHTS_PTR = -21,
+ 	PARM_GET_ELIGHTS_PTR = -22,
++#ifdef XASH_STEAM_FRAME
++	PARM_GET_FRAME_EYE_PTR = -23, // ref_frame_eye_t, the eye being drawn
++#endif
+ 
+ 	// implemented by ref_dll
+ 
+diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrBase.c b/3rdparty/xash3d-fwgs/engine/vr/VrBase.c
+index 27f9f290..02eaf4f7 100644
+--- a/3rdparty/xash3d-fwgs/engine/vr/VrBase.c
++++ b/3rdparty/xash3d-fwgs/engine/vr/VrBase.c
+@@ -1,4 +1,7 @@
+ #include "VrBase.h"
++#ifdef XASH_STEAM_FRAME
++#include "platform/steamframe/frame.h"
++#endif
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -67,9 +70,29 @@ void VR_Init( void* system, const char* name, int version ) {
+ 	int extensionsCount = 0;
+ 	const char* extensions[32];
+ 
++#ifdef XASH_STEAM_FRAME
++	const char* wanted[] = {
++			"XR_KHR_opengl_enable",
++			"XR_FB_display_refresh_rate",
++			"XR_VALVE_frame_controller_interaction",
++	};
++	for (int i = 0; i < 3; i++) {
++		bool offered = XR_ExtensionSupported(wanted[i], runtimeExtProps, runtimeExtCount);
++		ALOGV("extension %s: %s", wanted[i], offered ? "yes" : "no");
++		if (offered) {
++			extensions[extensionsCount++] = wanted[i];
++			if (i == 1) VR_SetPlatformFLag(VR_PLATFORM_EXTENSION_REFRESH, true);
++		} else if (i == 0) {
++			exit(1);
++		}
++	}
++#endif
++
++#ifndef XASH_STEAM_FRAME // the menu is a quad there
+ 	if (XR_ExtensionSupported(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME, runtimeExtProps, runtimeExtCount)) {
+ 		extensions[extensionsCount++] = XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME;
+ 	}
++#endif
+ 
+ #ifdef ANDROID
+ 	if (XR_ExtensionSupported(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME, runtimeExtProps, runtimeExtCount)) {
+@@ -117,7 +140,11 @@ void VR_Init( void* system, const char* name, int version ) {
+ 	strcpy(appInfo.engineName, name);
+ 	appInfo.applicationVersion = version;
+ 	appInfo.engineVersion = version;
++#ifdef XASH_STEAM_FRAME
++	appInfo.apiVersion = XR_MAKE_VERSION(1, 0, 34); // a 1.0 loader refuses the header's 1.1
++#else
+ 	appInfo.apiVersion = XR_CURRENT_API_VERSION;
++#endif
+ 
+ 	XrInstanceCreateInfo instanceCreateInfo;
+ 	memset(&instanceCreateInfo, 0, sizeof(instanceCreateInfo));
+@@ -183,6 +210,10 @@ void VR_Init( void* system, const char* name, int version ) {
+ 	OXR(pfnGetOpenGLESGraphicsRequirementsKHR(vr_engine.appState.Instance, systemId, &graphicsRequirements));
+ #endif
+ 
++#ifdef XASH_STEAM_FRAME
++	Frame_CheckGraphicsRequirements(vr_engine.appState.Instance, systemId);
++#endif
++
+ #ifdef ANDROID
+ 	vr_engine.appState.MainThreadTid = gettid();
+ #endif
+@@ -213,6 +244,9 @@ void VR_EnterVR( engine_t* engine ) {
+ 	graphicsBindingGL.config = NULL;
+ 	graphicsBindingGL.context = eglGetCurrentContext();
+ 	sessionCreateInfo.next = &graphicsBindingGL;
++#endif
++#ifdef XASH_STEAM_FRAME
++	sessionCreateInfo.next = Frame_GraphicsBinding();
+ #endif
+ 	sessionCreateInfo.type = XR_TYPE_SESSION_CREATE_INFO;
+ 	sessionCreateInfo.createFlags = 0;
+@@ -230,7 +264,9 @@ void VR_EnterVR( engine_t* engine ) {
+ 	spaceCreateInfo.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_VIEW;
+ 	spaceCreateInfo.poseInReferenceSpace.orientation.w = 1.0f;
+ 	OXR(xrCreateReferenceSpace(engine->appState.Session, &spaceCreateInfo, &engine->appState.HeadSpace));
++#ifndef XASH_STEAM_FRAME
+ 	engine->appState.RenderThreadTid = gettid();
++#endif
+ 
+ #ifdef ANDROID
+ 	if (VR_GetPlatformFlag(VR_PLATFORM_EXTENSION_PERFORMANCE)) {
+diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrBase.h b/3rdparty/xash3d-fwgs/engine/vr/VrBase.h
+index 69ebd5d7..ad331749 100644
+--- a/3rdparty/xash3d-fwgs/engine/vr/VrBase.h
++++ b/3rdparty/xash3d-fwgs/engine/vr/VrBase.h
+@@ -4,6 +4,10 @@
+ #include <android/log.h>
+ #define ALOGE(...) __android_log_print(ANDROID_LOG_ERROR, "OpenXR", __VA_ARGS__);
+ #define ALOGV(...) __android_log_print(ANDROID_LOG_VERBOSE, "OpenXR", __VA_ARGS__);
++#elif defined(XASH_STEAM_FRAME)
++void Frame_Log(const char* format, ...);
++#define ALOGE(...) Frame_Log("error: " __VA_ARGS__)
++#define ALOGV(...) Frame_Log(__VA_ARGS__)
+ #else
+ #include <cstdio>
+ #define ALOGE(...) printf(__VA_ARGS__)
+@@ -21,7 +25,12 @@
+ #include <openxr/openxr.h>
+ #include <openxr/openxr_platform.h>
+ #include <stdbool.h>
++#ifdef XASH_STEAM_FRAME
++// GL and Xlib types stay out of this header: the rest of the engine includes it
++struct XrSwapchainImageOpenGLKHR;
++#else
+ #include <jni.h>
++#endif
+ 
+ #if defined(_DEBUG) && (defined(XR_USE_GRAPHICS_API_OPENGL) || defined(XR_USE_GRAPHICS_API_OPENGL_ES))
+ 
+@@ -32,7 +41,11 @@ void GLCheckErrors(const char* file, int line);
+ #define GL(func) func;
+ #endif
+ 
+-#if defined(_DEBUG)
++#if defined(XASH_STEAM_FRAME)
++// Failures are logged in every build, once per call site
++#define OXR(func) do { static int oxr_logged; Frame_CheckXr((func), #func, &oxr_logged); } while (0)
++void Frame_CheckXr(XrResult result, const char* call, int* logged);
++#elif defined(_DEBUG)
+ static void OXR_CheckErrors(XrInstance instance, XrResult result, const char* function, bool failOnError) {
+ 	if (XR_FAILED(result)) {
+ 		char errorBuffer[XR_MAX_RESULT_STRING_SIZE];
+@@ -55,6 +68,9 @@ enum { ovrMaxNumEyes = 2 };
+ typedef union {
+ 	XrCompositionLayerProjection Projection;
+ 	XrCompositionLayerCylinderKHR Cylinder;
++#ifdef XASH_STEAM_FRAME
++	XrCompositionLayerQuad Quad;
++#endif
+ } ovrCompositorLayer_Union;
+ 
+ typedef struct {
+@@ -63,6 +79,7 @@ typedef struct {
+ 	uint32_t Height;
+ } ovrSwapChain;
+ 
++#ifndef XASH_STEAM_FRAME
+ typedef struct
+ {
+ 	EGLint		MajorVersion;
+@@ -72,6 +89,7 @@ typedef struct
+ 	EGLSurface	TinySurface;
+ 	EGLContext	Context;
+ } ovrEgl;
++#endif
+ 
+ typedef struct {
+ 	int Width;
+@@ -81,7 +99,14 @@ typedef struct {
+ 	uint32_t TextureSwapChainLength;
+ 	uint32_t TextureSwapChainIndex;
+ 	ovrSwapChain ColorSwapChain;
++#ifdef XASH_STEAM_FRAME
++	struct XrSwapchainImageOpenGLKHR* ColorSwapChainImage;
++	bool Acquired;
++	unsigned int MsaaFrameBuffer;
++	unsigned int MsaaBuffers[2];
++#else
+ 	XrSwapchainImageOpenGLESKHR* ColorSwapChainImage;
++#endif
+ 	unsigned int* DepthBuffers;
+ 	unsigned int* FrameBuffers;
+ } ovrFramebuffer;
+@@ -89,6 +114,9 @@ typedef struct {
+ typedef struct {
+ 	bool Multiview;
+ 	ovrFramebuffer FrameBuffer[ovrMaxNumEyes];
++#ifdef XASH_STEAM_FRAME
++	ovrFramebuffer Menu; // 4:3, shown on a quad
++#endif
+ } ovrRenderer;
+ 
+ typedef struct {
+diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.c b/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.c
+index 57dd88d2..24cd2a18 100644
+--- a/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.c
++++ b/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.c
+@@ -1,6 +1,13 @@
+ #include "VrFramebuffer.h"
++#include "VrInput.h"
+ #include "VrMath.h"
+ 
++#ifdef XASH_STEAM_FRAME
++// The GL half is in platform/steamframe/frame_gl.c
++#include <string.h>
++#include "platform/steamframe/frame.h"
++void ovrRenderer_Clear(ovrRenderer* renderer);
++#else
+ #include <GLES3/gl3.h>
+ #include <GLES3/gl32.h>
+ #include <GLES3/gl3ext.h>
+@@ -528,6 +535,7 @@ void ovrRenderer_MouseCursor(ovrRenderer* renderer, int x, int y, int sx, int sy
+ 	GL(glDisable(GL_SCISSOR_TEST));
+ #endif
  }
++#endif // XASH_STEAM_FRAME
+ 
+ /*
+ ================================================================================
+@@ -606,6 +614,9 @@ int ovrApp_HandleXrEvents(ovrApp* app) {
+ 			} break;
+ 			case XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED:
+ 				ALOGV("xrPollEvent: received XR_TYPE_EVENT_DATA_INTERACTION_PROFILE_CHANGED event");
++#ifdef XASH_STEAM_FRAME
++				IN_VRLogProfiles(VR_GetEngine());
++#endif
+ 				break;
+ 			case XR_TYPE_EVENT_DATA_PERF_SETTINGS_EXT: {
+ 				const XrEventDataPerfSettingsEXT* perf_settings_event =
+@@ -636,6 +647,9 @@ int ovrApp_HandleXrEvents(ovrApp* app) {
+ 						(void*)session_state_changed_event->session,
+ 						FromXrTime(session_state_changed_event->time));
+ 
++#ifdef XASH_STEAM_FRAME
++				Frame_SessionState(session_state_changed_event->state);
++#endif
+ 				switch (session_state_changed_event->state) {
+ 					case XR_SESSION_STATE_FOCUSED:
+ 						app->Focused = true;
+diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.h b/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.h
+index 16bc788f..da71e438 100644
+--- a/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.h
++++ b/3rdparty/xash3d-fwgs/engine/vr/VrFramebuffer.h
+@@ -6,8 +6,10 @@ void ovrApp_Clear(ovrApp* app);
+ void ovrApp_Destroy(ovrApp* app);
+ int ovrApp_HandleXrEvents(ovrApp* app);
+ 
++#ifndef XASH_STEAM_FRAME
+ void ovrEgl_Clear( ovrEgl * egl );
+ void ovrEgl_CreateContext( ovrEgl * egl, const ovrEgl * shareEgl );
++#endif
+ 
+ void ovrFramebuffer_Acquire(ovrFramebuffer* frameBuffer);
+ void ovrFramebuffer_Resolve(ovrFramebuffer* frameBuffer);
+diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.c b/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.c
+index 442d6b6f..d1312650 100644
+--- a/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.c
++++ b/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.c
+@@ -1,3 +1,15 @@
++#ifdef XASH_STEAM_FRAME
++// The bHaptics vest goes through an Android service, so these do nothing here
++#include "VrHaptics.h"
++void VR_Haptics_OnCreate(jobject context) { }
++void VR_Haptics_OnDestroy() { }
++void VR_Haptics_Disable() { }
++void VR_Haptics_Enable() { }
++void VR_Haptics_Event(const char *event, int position, int flags, int intensity, float angle, float yHeight) { }
++void VR_Haptics_UpdateEvent(const char *event, int intensity, float angle) { }
++void VR_Haptics_StopEvent(const char *event) { }
++void VR_Haptics_EndFrame() { }
++#else
+ #include "VrBase.h"
+ #include "VrHaptics.h"
+ #include <jni.h>
+@@ -113,3 +125,4 @@ void VR_Haptics_StopEvent(const char *event) {
+ void VR_Haptics_EndFrame() {
+ 	callStaticVoidMethod("endframe", "()V");
+ }
++#endif
+diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.h b/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.h
+index f27d9cd9..640714e6 100644
+--- a/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.h
++++ b/3rdparty/xash3d-fwgs/engine/vr/VrHaptics.h
+@@ -1,7 +1,11 @@
+ #ifndef HAPTICS_API_H
+ #define HAPTICS_API_H
+ 
++#ifdef XASH_STEAM_FRAME
++typedef void* jobject;
++#else
+ #include <jni.h>
++#endif
+ 
+ #ifdef __cplusplus
+ extern "C" {
 diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrInput.c b/3rdparty/xash3d-fwgs/engine/vr/VrInput.c
-index 11457b84..8a577b13 100644
+index 81e2ac3d..8a577b13 100644
 --- a/3rdparty/xash3d-fwgs/engine/vr/VrInput.c
 +++ b/3rdparty/xash3d-fwgs/engine/vr/VrInput.c
 @@ -1,4 +1,7 @@
@@ -2343,7 +3761,135 @@ index 11457b84..8a577b13 100644
  	if (intensity > 0) {
  		XrHapticVibration vibration = {};
  		vibration.type = XR_TYPE_HAPTIC_VIBRATION;
-@@ -476,12 +484,31 @@ XrVector2f IN_VRGetJoystickState( int controllerIndex ) {
+@@ -161,6 +169,97 @@ XrActionStateVector2f GetActionStateVector2(XrAction action) {
+ 	return state;
+ }
+ 
++#ifdef XASH_STEAM_FRAME
++typedef struct {
++	XrAction* action;
++	const char* path;
++} frameBinding_t;
++
++static bool SuggestProfile( engine_t* engine, const char* profile, const frameBinding_t* table, int count ) {
++	XrActionSuggestedBinding bindings[32];
++	XrInteractionProfileSuggestedBinding suggested = {XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
++	for (int i = 0; i < count; i++) {
++		bindings[i] = ActionSuggestedBinding(*table[i].action, table[i].path);
++	}
++	OXR(xrStringToPath(engine->appState.Instance, profile, &suggested.interactionProfile));
++	suggested.suggestedBindings = bindings;
++	suggested.countSuggestedBindings = count;
++	XrResult result = xrSuggestInteractionProfileBindings(engine->appState.Instance, &suggested);
++	ALOGV("bindings for %s: %d paths, %s (%d)", profile, count, XR_SUCCEEDED(result) ? "accepted" : "refused", (int)result);
++	if (XR_SUCCEEDED(result)) return true;
++
++	// One bad path refuses the lot, so name it
++	for (int i = 0; i < count; i++) {
++		suggested.suggestedBindings = &bindings[i];
++		suggested.countSuggestedBindings = 1;
++		result = xrSuggestInteractionProfileBindings(engine->appState.Instance, &suggested);
++		if (XR_FAILED(result)) ALOGE("%s refused (%d)", table[i].path, (int)result);
++	}
++	return false;
++}
++
++void IN_VRLogProfiles( engine_t* engine ) {
++	const char* hands[] = {"/user/hand/left", "/user/hand/right"};
++	for (int i = 0; i < 2; i++) {
++		XrInteractionProfileState state = {XR_TYPE_INTERACTION_PROFILE_STATE};
++		XrPath path;
++		char name[XR_MAX_PATH_LENGTH] = "none";
++		uint32_t length = 0;
++		OXR(xrStringToPath(engine->appState.Instance, hands[i], &path));
++		OXR(xrGetCurrentInteractionProfile(engine->appState.Session, path, &state));
++		if (state.interactionProfile != XR_NULL_PATH) {
++			OXR(xrPathToString(engine->appState.Instance, state.interactionProfile, sizeof(name), &length, name));
++		}
++		ALOGV("active profile for %s: %s", hands[i], name);
++	}
++}
++
++#define COMMON_BINDINGS \
++	{&gripLeftAction, "/user/hand/left/input/squeeze/value"}, \
++	{&gripRightAction, "/user/hand/right/input/squeeze/value"}, \
++	{&moveOnLeftJoystickAction, "/user/hand/left/input/thumbstick"}, \
++	{&moveOnRightJoystickAction, "/user/hand/right/input/thumbstick"}, \
++	{&thumbstickLeftClickAction, "/user/hand/left/input/thumbstick/click"}, \
++	{&thumbstickRightClickAction, "/user/hand/right/input/thumbstick/click"}, \
++	{&vibrateLeftFeedback, "/user/hand/left/output/haptic"}, \
++	{&vibrateRightFeedback, "/user/hand/right/output/haptic"}, \
++	{&handPoseLeftAction, "/user/hand/left/input/aim/pose"}, \
++	{&handPoseRightAction, "/user/hand/right/input/aim/pose"}, \
++	{&indexLeftAction, "/user/hand/left/input/trigger/value"}, \
++	{&indexRightAction, "/user/hand/right/input/trigger/value"}, \
++	{&buttonAAction, "/user/hand/right/input/a/click"}, \
++	{&buttonBAction, "/user/hand/right/input/b/click"}
++
++static void SuggestFrameBindings( engine_t* engine ) {
++	// All four face buttons are on the right controller. X and Y do the left hand's jobs there,
++	// and the d-pad and bumper repeat them for the left thumb.
++	static const frameBinding_t frame[] = {
++		COMMON_BINDINGS,
++		{&buttonXAction, "/user/hand/right/input/x/click"},
++		{&buttonYAction, "/user/hand/right/input/y/click"},
++		{&buttonXAction, "/user/hand/left/input/bumper/click"},
++		{&buttonXAction, "/user/hand/left/input/dpad_down/click"},
++		{&buttonYAction, "/user/hand/left/input/dpad_up/click"},
++		{&menuAction, "/user/hand/left/input/view/click"},
++		{&menuAction, "/user/hand/right/input/menu/click"},
++	};
++	static const frameBinding_t touch[] = {
++		COMMON_BINDINGS,
++		{&buttonXAction, "/user/hand/left/input/x/click"},
++		{&buttonYAction, "/user/hand/left/input/y/click"},
++		{&menuAction, "/user/hand/left/input/menu/click"},
++	};
++	static const frameBinding_t index[] = {
++		COMMON_BINDINGS,
++		{&buttonXAction, "/user/hand/left/input/a/click"},
++		{&buttonYAction, "/user/hand/left/input/b/click"},
++	};
++	SuggestProfile(engine, "/interaction_profiles/valve/frame_controller_valve", frame, sizeof(frame) / sizeof(frame[0]));
++	SuggestProfile(engine, "/interaction_profiles/oculus/touch_controller", touch, sizeof(touch) / sizeof(touch[0]));
++	SuggestProfile(engine, "/interaction_profiles/valve/index_controller", index, sizeof(index) / sizeof(index[0]));
++}
++#endif
++
+ void IN_VRInit( engine_t *engine ) {
+ 	if (inputInitialized)
+ 		return;
+@@ -188,6 +287,9 @@ void IN_VRInit( engine_t *engine ) {
+ 	handPoseLeftAction = CreateAction(runningActionSet, XR_ACTION_TYPE_POSE_INPUT, "hand_pose_left", NULL, 1, &leftHandPath);
+ 	handPoseRightAction = CreateAction(runningActionSet, XR_ACTION_TYPE_POSE_INPUT, "hand_pose_right", NULL, 1, &rightHandPath);
+ 
++#ifdef XASH_STEAM_FRAME
++	SuggestFrameBindings(engine);
++#else
+ 	XrPath interactionProfilePath = XR_NULL_PATH;
+ 	if (VR_GetPlatformFlag(VR_PLATFORM_CONTROLLER_QUEST)) {
+ 		OXR(xrStringToPath(engine->appState.Instance, "/interaction_profiles/oculus/touch_controller", &interactionProfilePath));
+@@ -232,6 +334,7 @@ void IN_VRInit( engine_t *engine ) {
+ 	suggestedBindings.suggestedBindings = bindings;
+ 	suggestedBindings.countSuggestedBindings = currBinding;
+ 	OXR(xrSuggestInteractionProfileBindings(engine->appState.Instance, &suggestedBindings));
++#endif
+ 
+ 	// Attach actions
+ 	XrSessionActionSetsAttachInfo attachInfo = {};
+@@ -358,6 +461,11 @@ void IN_VRInputFrame( engine_t* engine ) {
+ 	//check if controller is active
+ 	lActive = moveJoystickState[0].isActive;
+ 	rActive = moveJoystickState[1].isActive;
++#ifdef XASH_STEAM_FRAME
++	// SteamVR says when a pose is live, which is what the menu pointer needs
++	lActive = ActionPoseIsActive(handPoseLeftAction, leftHandPath);
++	rActive = ActionPoseIsActive(handPoseRightAction, rightHandPath);
++#endif
+ }
+ 
+ 
+@@ -376,12 +484,31 @@ XrVector2f IN_VRGetJoystickState( int controllerIndex ) {
  	return moveJoystickState[controllerIndex].currentState;
  }
  
@@ -2376,10 +3922,17 @@ index 11457b84..8a577b13 100644
  }
  
 diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrInput.h b/3rdparty/xash3d-fwgs/engine/vr/VrInput.h
-index 8a1f9bd4..1a977c44 100644
+index 744a183a..1a977c44 100644
 --- a/3rdparty/xash3d-fwgs/engine/vr/VrInput.h
 +++ b/3rdparty/xash3d-fwgs/engine/vr/VrInput.h
-@@ -36,6 +36,9 @@ void IN_VRInputFrame( engine_t* engine );
+@@ -29,10 +29,16 @@ typedef enum ovrButton_ {
+ } ovrButton;
+ 
+ void IN_VRInit( engine_t *engine );
++#ifdef XASH_STEAM_FRAME
++void IN_VRLogProfiles( engine_t *engine );
++#endif
+ void IN_VRInputFrame( engine_t* engine );
  uint32_t IN_VRGetButtonState( int controllerIndex );
  XrVector2f IN_VRGetJoystickState( int controllerIndex );
  XrPosef IN_VRGetPose( int controllerIndex );
@@ -2390,10 +3943,31 @@ index 8a1f9bd4..1a977c44 100644
  void IN_VRSetDeadzone( float value );
  void IN_VRSetSwapThumbsticks( bool swap );
 diff --git a/3rdparty/xash3d-fwgs/engine/vr/VrRenderer.c b/3rdparty/xash3d-fwgs/engine/vr/VrRenderer.c
-index a06142a2..f3229544 100644
+index 44e8e881..f3229544 100644
 --- a/3rdparty/xash3d-fwgs/engine/vr/VrRenderer.c
 +++ b/3rdparty/xash3d-fwgs/engine/vr/VrRenderer.c
-@@ -241,7 +241,11 @@ void VR_InitRenderer( engine_t* engine, bool multiview ) {
+@@ -5,6 +5,9 @@
+ #include <assert.h>
+ #include <malloc.h>
+ #include <string.h>
++#ifdef XASH_STEAM_FRAME
++#include "platform/steamframe/frame.h"
++#endif
+ 
+ XrFovf fov;
+ XrView* projections;
+@@ -114,6 +117,10 @@ void VR_GetResolution(engine_t* engine, int *pWidth, int *pHeight) {
+ 		*pHeight = height;
+ 	}
+ 
++#ifdef XASH_STEAM_FRAME
++	*pWidth = *pHeight = Frame_EyeSize();
++#endif
++
+ 	//Apply supersampling
+ 	float supersampling = VR_GetConfigFloat(VR_CONFIG_VIEWPORT_SUPERSAMPLING);
+ 	if (supersampling > 0) {
+@@ -234,7 +241,11 @@ void VR_InitRenderer( engine_t* engine, bool multiview ) {
  		projections[eye].type = XR_TYPE_VIEW;
  	}
  
@@ -2405,6 +3979,95 @@ index a06142a2..f3229544 100644
  	ovrRenderer_Create(engine->appState.Session, &engine->appState.Renderer, multiview, eyeW, eyeH, msaa > 0 ? msaa : 1);
  	initialized = true;
  }
+@@ -245,6 +256,7 @@ void VR_DestroyRenderer( engine_t* engine ) {
+ 	initialized = false;
+ }
+ 
++#ifndef XASH_STEAM_FRAME // platform/steamframe/frame_render.c has its own loop
+ bool VR_InitFrame( engine_t* engine ) {
+ 	if (ovrApp_HandleXrEvents(&engine->appState)) {
+ 		VR_Recenter(engine);
+@@ -472,6 +484,8 @@ void VR_FinishFrame( engine_t* engine ) {
+ 	}
+ }
+ 
++#endif // XASH_STEAM_FRAME
++
+ int VR_GetConfig(enum VRConfig config ) {
+ 	return vrConfig[config];
+ }
+@@ -493,9 +507,11 @@ void VR_BindFramebuffer(engine_t *engine, int fboIndex) {
+ 	ovrFramebuffer_SetCurrent(&engine->appState.Renderer.FrameBuffer[fboIndex]);
+ }
+ 
++#ifndef XASH_STEAM_FRAME
+ XrPosef VR_GetView(int eye) {
+ 	return projections[eye].pose;
+ }
++#endif
+ 
+ int VR_GetRefreshRate() {
+ 	if (VR_GetPlatformFlag(VR_PLATFORM_EXTENSION_REFRESH)) {
+@@ -521,7 +537,22 @@ void VR_SetRefreshRate(int refresh) {
+ 					"xrRequestDisplayRefreshRateFB",
+ 					(PFN_xrVoidFunction*)(&pfnRequestDisplayRefreshRate)));
+ 		}
++#ifdef XASH_STEAM_FRAME
++		// One request, and only for a rate on offer: going through 72 first leaves SteamVR there for a while
++		PFN_xrEnumerateDisplayRefreshRatesFB enumerate = NULL;
++		float rates[16];
++		uint32_t count = 0;
++		bool offered = false;
++		OXR(xrGetInstanceProcAddr(VR_GetEngine()->appState.Instance, "xrEnumerateDisplayRefreshRatesFB", (PFN_xrVoidFunction*)(&enumerate)));
++		if (enumerate) OXR(enumerate(VR_GetEngine()->appState.Session, 16, &count, rates));
++		for (uint32_t i = 0; i < count; i++) {
++			if ((int)(rates[i] + 0.5f) == refresh) offered = true;
++		}
++		ALOGV("refresh rate %d Hz: %s, running at %d", refresh, offered ? "offered" : "not offered", VR_GetRefreshRate());
++		if (!offered || VR_GetRefreshRate() == refresh) return;
++#else
+ 		OXR(pfnRequestDisplayRefreshRate(VR_GetEngine()->appState.Session, 72.0f));
++#endif
+ 		OXR(pfnRequestDisplayRefreshRate(VR_GetEngine()->appState.Session, (float)refresh));
+ 	}
+ }
+diff --git a/3rdparty/xash3d-fwgs/engine/wscript b/3rdparty/xash3d-fwgs/engine/wscript
+index dd30ba3f..66874315 100644
+--- a/3rdparty/xash3d-fwgs/engine/wscript
++++ b/3rdparty/xash3d-fwgs/engine/wscript
+@@ -122,6 +122,11 @@ def configure(conf):
+ 
+ 	conf.check_cc(fragment=EXECINFO_TEST, msg='Checking for glibc backtrace()', mandatory=False, define_name='HAVE_EXECINFO')
+ 
++	conf.env.STEAM_FRAME = conf.options.STEAM_FRAME
++	if conf.options.STEAM_FRAME:
++		for lib in ['GL', 'X11', 'openxr_loader']:
++			conf.check_cc(lib=lib)
++
+ 	conf.define('ENGINE_DLL', 1)
+ 	conf.define_cond('XASH_ENGINE_TESTS', conf.options.ENGINE_TESTS)
+ 	conf.define_cond('XASH_STATIC_LIBS', conf.env.STATIC_LINKING)
+@@ -183,6 +188,12 @@ def build(bld):
+ 	# VR support
+ 	includes += ['vr', '../3rdparty/openxr/include']
+ 	source += bld.path.ant_glob(['vr/*.c'])
++	if bld.env.STEAM_FRAME:
++		source += bld.path.ant_glob(['platform/steamframe/*.c'])
++		libs += ['GL', 'X11', 'OPENXR_LOADER']
++		vr_libs = {}
++	else:
++		vr_libs = dict(lib = ['GLESv3', 'EGL', 'openxr_loader'], libpath = ['../3rdparty/openxr/lib/android/arm64-v8a'])
+ 
+ 	if bld.env.SERVER:
+ 		# TODO: avoid possible name collision when client is built without launcher
+@@ -239,6 +250,5 @@ def build(bld):
+ 			title_id = 'XASH10000',
+ 			app_name = 'xash3d-fwgs',
+ 			rpath = bld.env.DEFAULT_RPATH,
+-			lib=['GLESv3', 'EGL', 'openxr_loader'],
+-			libpath=['../3rdparty/openxr/lib/android/arm64-v8a']
++			**vr_libs
+ 		)
 diff --git a/3rdparty/xash3d-fwgs/filesystem/filesystem.c b/3rdparty/xash3d-fwgs/filesystem/filesystem.c
 index e57b673e..873a8d7e 100644
 --- a/3rdparty/xash3d-fwgs/filesystem/filesystem.c
@@ -2478,6 +4141,106 @@ index e57b673e..873a8d7e 100644
  	str = getenv( "XASH3D_EXTRAS_PAK1" );
  	if( COM_CheckString( str ))
  		FS_MountArchive_Fullpath( str, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_context.c b/3rdparty/xash3d-fwgs/ref/gl/gl_context.c
+index ab099b1a..eedbf0a5 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_context.c
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_context.c
+@@ -59,8 +59,14 @@ CL_FillRGBA
+ 
+ =============
+ */
++#ifdef XASH_STEAM_FRAME
++void R_FrameCoverScreen( float *x, float *y, float w, float h );
++#endif
+ static void CL_FillRGBA( int rendermode, float _x, float _y, float _w, float _h, byte r, byte g, byte b, byte a )
+ {
++#ifdef XASH_STEAM_FRAME
++	R_FrameCoverScreen( &_x, &_y, _w, _h );
++#endif
+ 	pglDisable( GL_TEXTURE_2D );
+ 	pglEnable( GL_BLEND );
+ 	pglTexEnvi( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE );
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_draw.c b/3rdparty/xash3d-fwgs/ref/gl/gl_draw.c
+index d4a85dbe..32978ed0 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_draw.c
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_draw.c
+@@ -62,8 +62,27 @@ int R_GetSpriteTexture( const model_t *m_pSpriteModel, int frame )
+ R_DrawStretchPic
+ =============
+ */
++#ifdef XASH_STEAM_FRAME
++/*
++In the game the 2D screen is centred straight ahead of each eye, which isn't the middle of the
++eye's picture. Something meant to cover everything goes back to the whole picture instead.
++*/
++void R_FrameCoverScreen( float *x, float *y, float w, float h )
++{
++	const ref_frame_eye_t *eye = (const ref_frame_eye_t *)ENGINE_GET_PARM( PARM_GET_FRAME_EYE_PTR );
++
++	if( !eye->stereo || *x > 0.0f || *y > 0.0f || *x + w < gpGlobals->width || *y + h < gpGlobals->height )
++		return;
++	*x += ( eye->left + eye->right ) / ( eye->right - eye->left ) * gpGlobals->width * 0.5f;
++	*y -= ( eye->down + eye->up ) / ( eye->up - eye->down ) * gpGlobals->height * 0.5f;
++}
++#endif
++
+ void R_DrawStretchPic( float x, float y, float w, float h, float s1, float t1, float s2, float t2, int texnum )
+ {
++#ifdef XASH_STEAM_FRAME
++	R_FrameCoverScreen( &x, &y, w, h );
++#endif
+ 	GL_Bind( XASH_TEXTURE0, texnum );
+ 
+ 	pglBegin( GL_QUADS );
+@@ -216,6 +235,15 @@ void R_Set2DMode( qboolean enable )
+ 		pglViewport( 0, 0, gpGlobals->width, gpGlobals->height );
+ 		pglMatrixMode( GL_PROJECTION );
+ 		pglLoadIdentity();
++#ifdef XASH_STEAM_FRAME
++		const ref_frame_eye_t *eye = (const ref_frame_eye_t *)ENGINE_GET_PARM( PARM_GET_FRAME_EYE_PTR );
++		if( eye->stereo )
++		{
++			// straight ahead of the eye, so that both eyes see the middle of the screen in one place
++			pglTranslatef( -( eye->left + eye->right ) / ( eye->right - eye->left ),
++				-( eye->down + eye->up ) / ( eye->up - eye->down ), 0.0f );
++		}
++#endif
+ 		pglOrtho( 0, gpGlobals->width, gpGlobals->height, 0, -99999, 99999 );
+ 		pglMatrixMode( GL_MODELVIEW );
+ 		pglLoadIdentity();
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_frustum.c b/3rdparty/xash3d-fwgs/ref/gl/gl_frustum.c
+index d8968f3d..70e42b3e 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_frustum.c
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_frustum.c
+@@ -35,7 +35,11 @@ void GL_FrustumInitProj( gl_frustum_t *out, float flZNear, float flZFar, float f
+ 	vec3_t	normal, iforward;
+ 
+ 	// horizontal fov used for left and right planes
++#ifdef XASH_STEAM_FRAME
++	float vrFovHack = 1.02f; // the origin is the eye's own here
++#else
+ 	float vrFovHack = 1.1f; //enlarge the clipping planes as the origin is not for left/right eye
++#endif
+ 	SinCos( DEG2RAD( flFovX ) * 0.5f * vrFovHack, &xs, &xc );
+ 
+ 	// setup left plane
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_image.c b/3rdparty/xash3d-fwgs/ref/gl/gl_image.c
+index 17a7f54c..d3479ec1 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_image.c
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_image.c
+@@ -1392,7 +1392,12 @@ GL_AllocTexture
+ */
+ static gl_texture_t *GL_AllocTexture( const char *name, texFlags_t flags )
+ {
++#ifdef XASH_STEAM_FRAME
++	// The fixed names belong to whoever makes them first, and SteamVR's eye images share the context
++	const qboolean skyboxhack = false;
++#else
+ 	const qboolean skyboxhack = FBitSet( flags, TF_SKYSIDE ) && glConfig.context != CONTEXT_TYPE_GL_CORE;
++#endif
+ 	gl_texture_t *tex = NULL;
+ 	GLuint texnum = 1;
+ 
 diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_local.h b/3rdparty/xash3d-fwgs/ref/gl/gl_local.h
 index d4c136cb..3b491518 100644
 --- a/3rdparty/xash3d-fwgs/ref/gl/gl_local.h
@@ -2493,10 +4256,31 @@ index d4c136cb..3b491518 100644
  void R_DrawClouds( void );
  void R_UnloadSkybox( void );
 diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c b/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
-index 2426d3b8..06621c95 100644
+index 2b01e53b..06621c95 100644
 --- a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
 +++ b/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
-@@ -445,19 +445,6 @@ void R_SetupFrustum( void )
+@@ -30,6 +30,20 @@ ref_instance_t	RI;
+ 
+ #define VR_IPD 0.065f
+ 
++#ifdef XASH_STEAM_FRAME
++static const ref_frame_eye_t *R_FrameEye( void )
++{
++	return (const ref_frame_eye_t *)ENGINE_GET_PARM( PARM_GET_FRAME_EYE_PTR );
++}
++
++// head vectors for these view angles: forward, left, up
++static void R_FrameHeadAxis( vec3_t axis[3] )
++{
++	AngleVectors( RI.viewangles, axis[0], axis[1], axis[2] );
++	VectorNegate( axis[1], axis[1] );
++}
++#endif
++
+ static int R_RankForRenderMode( int rendermode )
+ {
+ 	switch( rendermode )
+@@ -431,19 +445,6 @@ void R_SetupFrustum( void )
  		gEngfuncs.Cvar_SetValue("vr_offset_y", offsetY);
  	}
  
@@ -2516,6 +4300,100 @@ index 2426d3b8..06621c95 100644
  	if( !r_lockfrustum.value )
  	{
  		VectorCopy( RI.vieworg, RI.cullorigin );
+@@ -457,6 +458,23 @@ void R_SetupFrustum( void )
+ 		VectorScale( offset, scale * VR_IPD / 2.0f, offset );
+ 		VectorScale( offset, (gEngfuncs.pfnGetCvarFloat("vr_stereo_side") - 0.5f) * 2.0f, offset );
+ 		VectorSubtract( RI.cullorigin, offset, RI.cullorigin );
++
++#ifdef XASH_STEAM_FRAME
++		// The vectors above ignore the head's roll, and the real eye isn't VR_IPD away
++		const ref_frame_eye_t *eye = R_FrameEye();
++		vec3_t axis[3];
++
++		VectorCopy( RI.vieworg, RI.cullorigin );
++		R_FrameHeadAxis( axis );
++		if( eye->stereo )
++		{
++			for( int i = 0; i < 3; i++ )
++				VectorMA( RI.cullorigin, eye->offset[i] * scale, axis[i], RI.cullorigin );
++		}
++		VectorCopy( axis[0], RI.cull_vforward );
++		VectorCopy( axis[1], RI.cull_vright );
++		VectorCopy( axis[2], RI.cull_vup );
++#endif
+ 	}
+ 
+ 	if( RI.drawOrtho )
+@@ -491,6 +509,20 @@ static void R_SetupProjectionMatrix( matrix4x4 m )
+ 	xMax = zNear * tan( RI.fov_x * M_PI_F / 360.0f );
+ 	xMin = -xMax;
+ 
++#ifdef XASH_STEAM_FRAME
++	const ref_frame_eye_t *eye = R_FrameEye();
++	if( eye->stereo )
++	{
++		// this eye's own edges, narrowed by the weapon's zoom
++		const float zoom_x = tan( RI.fov_x * M_PI_F / 360.0f ) / tan( eye->fov_x * M_PI_F / 360.0f );
++		const float zoom_y = tan( RI.fov_y * M_PI_F / 360.0f ) / tan( eye->fov_y * M_PI_F / 360.0f );
++		xMin = zNear * eye->left * zoom_x;
++		xMax = zNear * eye->right * zoom_x;
++		yMin = zNear * eye->down * zoom_y;
++		yMax = zNear * eye->up * zoom_y;
++	}
++#endif
++
+ 	Matrix4x4_CreateProjection( m, xMax, xMin, yMax, yMin, zNear, zFar );
+ }
+ 
+@@ -502,8 +534,27 @@ R_SetupModelviewMatrix
+ static void R_SetupModelviewMatrix( matrix4x4 m )
+ {
+ 	Matrix4x4_CreateModelview( m );
++#ifdef XASH_STEAM_FRAME
++	const ref_frame_eye_t *eye = R_FrameEye();
++	if( eye->stereo )
++	{
++		const float scale = gEngfuncs.pfnGetCvarFloat( "vr_worldscale" );
++		if( eye->canted )
++		{
++			matrix4x4 turn;
++			Matrix4x4_LoadIdentity( turn );
++			for( int i = 0; i < 3; i++ )
++				VectorCopy( eye->axis[i], turn[i] );
++			matrix4x4 view;
++			Matrix4x4_Copy( view, m );
++			Matrix4x4_Concat( m, view, turn );
++		}
++		Matrix4x4_ConcatTranslate( m, -eye->offset[0] * scale, -eye->offset[1] * scale, -eye->offset[2] * scale );
++	}
++#else
+ 	Matrix4x4_ConcatTranslate(m, 0, gEngfuncs.pfnGetCvarFloat("vr_worldscale") * (VR_IPD / 2.0f) *
+ 											((gEngfuncs.pfnGetCvarFloat("vr_stereo_side") - 0.5f) * 2.0f), 0);
++#endif
+ 
+ 	Matrix4x4_ConcatRotate( m, -RI.viewangles[2], 1, 0, 0 );
+ 	Matrix4x4_ConcatRotate( m, -RI.viewangles[0], 0, 1, 0 );
+@@ -1068,6 +1119,10 @@ void R_RenderScene( void )
+ 	if( RP_NORMALPASS( ))
+ 		tr.frametime = gp_cl->time -   gp_cl->oldtime;
+ 	else tr.frametime = 0.0;
++#ifdef XASH_STEAM_FRAME
++	if( R_FrameEye()->eye ) // particles already moved for the first eye
++		tr.frametime = 0.0;
++#endif
+ 
+ 	// begin a new frame
+ 	tr.framecount++;
+@@ -1165,7 +1220,9 @@ void R_BeginFrame( qboolean clearScene )
+ 	R_Set2DMode( true );
+ 
+ 	// draw buffer stuff
++#ifndef XASH_STEAM_FRAME // an eye's framebuffer has no back buffer
+ 	pglDrawBuffer( GL_BACK );
++#endif
+ 
+ 	// update texture parameters
+ 	if( FBitSet( gl_texture_nearest.flags|gl_lightmap_nearest.flags|gl_texture_anisotropy.flags|gl_texture_lodbias.flags, FCVAR_CHANGED ))
 diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_rsurf.c b/3rdparty/xash3d-fwgs/ref/gl/gl_rsurf.c
 index 0a2f33f9..7b45f974 100644
 --- a/3rdparty/xash3d-fwgs/ref/gl/gl_rsurf.c
@@ -2568,3 +4446,27 @@ index 34d05a71..03bb01fc 100644
  /*
  =================
  R_AddSkyBoxSurface
+diff --git a/3rdparty/xash3d-fwgs/wscript b/3rdparty/xash3d-fwgs/wscript
+index 61a75788..1685dd8d 100644
+--- a/3rdparty/xash3d-fwgs/wscript
++++ b/3rdparty/xash3d-fwgs/wscript
+@@ -149,6 +149,9 @@ def options(opt):
+ 	grp.add_option('-P', '--enable-packaging', action = 'store_true', dest = 'PACKAGING', default = False,
+ 		help = 'respect prefix option, useful for packaging for various operating systems [default: %(default)s]')
+ 
++	grp.add_option('--enable-steam-frame', action = 'store_true', dest = 'STEAM_FRAME', default = False,
++		help = 'build the VR client for the Steam Frame: OpenXR with desktop GL [default: %(default)s]')
++
+ 	grp.add_option('--enable-bundled-deps', action = 'store_true', dest = 'BUILD_BUNDLED_DEPS', default = False,
+ 		help = 'prefer to build bundled dependencies (like opus) instead of relying on system provided')
+ 
+@@ -318,6 +321,9 @@ def configure(conf):
+ 	conf.check_cc(cflags=cflags, linkflags=linkflags, msg='Checking for required C flags')
+ 	conf.check_cxx(cxxflags=cxxflags, linkflags=linkflags, msg='Checking for required C++ flags')
+ 
++	if conf.options.STEAM_FRAME: # the engine and the renderer both need it
++		conf.env.append_unique('DEFINES', 'XASH_STEAM_FRAME=1')
++
+ 	conf.env.append_unique('CFLAGS', cflags)
+ 	conf.env.append_unique('CXXFLAGS', cxxflags)
+ 	conf.env.append_unique('LINKFLAGS', linkflags)
