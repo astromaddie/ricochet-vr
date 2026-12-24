@@ -89,7 +89,7 @@ index bdadc97a..8780b123 100644
  		if( !cl.models[i+1] )
  			continue;
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_main.c b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
-index 4502afc6..a0c33978 100644
+index 4502afc6..42f8f21e 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 +++ b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 @@ -97,7 +97,6 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
@@ -419,7 +419,19 @@ index 4502afc6..a0c33978 100644
  
  	// a disconnect message from the server, which will happen if the server
  	// dropped the connection but it is still getting packets from us
-@@ -3173,11 +3217,6 @@ qboolean CL_PrecacheResources( void )
+@@ -2744,6 +2788,11 @@ static void CL_ReadNetMessage( void )
+ 
+ 		if( Netchan_CopyFileFragments( &cls.netchan, &net_message ))
+ 		{
++			if( !cls.netchan.incomingfilename[0] )
++			{
++				CL_JoinProblem( va( "A file from %s arrived damaged. Try joining again.", cls.servername ));
++				return;
++			}
+ 			// remove from resource request stuff.
+ 			CL_ProcessFile( true, cls.netchan.incomingfilename );
+ 		}
+@@ -3173,11 +3222,6 @@ qboolean CL_PrecacheResources( void )
  		break;
  	}
  
@@ -431,7 +443,7 @@ index 4502afc6..a0c33978 100644
  	// then we set up all the world submodels
  	for( pRes = cl.resourcesonhand.pNext; pRes && pRes != &cl.resourcesonhand; pRes = pRes->pNext )
  	{
-@@ -3377,7 +3416,6 @@ static void CL_InitLocal( void )
+@@ -3377,7 +3421,6 @@ static void CL_InitLocal( void )
  	cl.resourcesneeded.pNext = cl.resourcesneeded.pPrev = &cl.resourcesneeded;
  	cl.resourcesonhand.pNext = cl.resourcesonhand.pPrev = &cl.resourcesonhand;
  
@@ -439,7 +451,7 @@ index 4502afc6..a0c33978 100644
  
  	Cvar_RegisterVariable( &showpause );
  	Cvar_RegisterVariable( &mp_decals );
-@@ -3631,6 +3669,8 @@ void Host_ClientFrame( void )
+@@ -3631,6 +3674,8 @@ void Host_ClientFrame( void )
  	// emit visible entities
  	CL_EmitEntities ();
  
@@ -448,7 +460,7 @@ index 4502afc6..a0c33978 100644
  	// in case we lost connection
  	CL_CheckForResend ();
  
-@@ -3690,6 +3730,7 @@ void CL_Init( void )
+@@ -3690,6 +3735,7 @@ void CL_Init( void )
  		Host_Error( "can't initialize %s: %s\n", libpath, COM_GetLibraryError( ));
  
  	ID_Init();
@@ -456,7 +468,7 @@ index 4502afc6..a0c33978 100644
  
  	cls.build_num = 0;
  	cls.initialized = true;
-@@ -3715,6 +3756,10 @@ void CL_Shutdown( void )
+@@ -3715,6 +3761,10 @@ void CL_Shutdown( void )
  		Touch_WriteConfig();
  	}
  
@@ -467,7 +479,7 @@ index 4502afc6..a0c33978 100644
  	// IN_TouchShutdown ();
  	Joy_Shutdown ();
  	CL_CloseDemoHeader ();
-@@ -3722,6 +3767,7 @@ void CL_Shutdown( void )
+@@ -3722,6 +3772,7 @@ void CL_Shutdown( void )
  	Mobile_Shutdown ();
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
@@ -475,6 +487,22 @@ index 4502afc6..a0c33978 100644
  	cls.initialized = false;
  
  	// for client-side VGUI support we use other order
+diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_parse.c b/3rdparty/xash3d-fwgs/engine/client/cl_parse.c
+index 75b43f0e..cea11069 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/cl_parse.c
++++ b/3rdparty/xash3d-fwgs/engine/client/cl_parse.c
+@@ -2071,8 +2071,9 @@ void CL_ParseResLocation( sizebuf_t *msg )
+ 	while(( data = COM_ParseFile( data, token, sizeof( token ))))
+ 	{
+ 		Con_Reportf( "Adding %s as download location\n", token );
+-		cl.http_download = true;
+-		HTTP_AddCustomServer( token );
++		// an https address can't be used: the game server sends the files itself then
++		if( HTTP_AddCustomServer( token ))
++			cl.http_download = true;
+ 	}
+ }
+ 
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_parse_gs.c b/3rdparty/xash3d-fwgs/engine/client/cl_parse_gs.c
 index 9929f267..368f8375 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_parse_gs.c
@@ -1625,6 +1653,75 @@ index 1086c788..59f00751 100644
 -	Cvar_SetValue("vr_xhair_y", visible ? screenPos[1] : INT_MAX);
 +	// The client draws a mark in the world where the disc will hit, since discs fly level
  }
+diff --git a/3rdparty/xash3d-fwgs/engine/common/net_chan.c b/3rdparty/xash3d-fwgs/engine/common/net_chan.c
+index cdfbb350..6df5a301 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/net_chan.c
++++ b/3rdparty/xash3d-fwgs/engine/common/net_chan.c
+@@ -1335,10 +1335,23 @@ qboolean Netchan_CopyFileFragments( netchan_t *chan, sizebuf_t *msg )
+ 	if( chan->gs_netchan && chan->use_bz2 && !Q_stricmp( compressor, "bz2" ))
+ 	{
+ #if !XASH_DEDICATED
+-		byte *uncompressedBuffer = Mem_Calloc( net_mempool, uncompressedSize );
++		const uint expectedSize = uncompressedSize;
++		byte *uncompressedBuffer = expectedSize <= 256 * 1024 * 1024 ? Mem_Calloc( net_mempool, expectedSize + 1 ) : NULL;
+ 
+ 		Con_DPrintf( "Decompressing file %s (%d -> %d bytes)\n", filename, nsize, uncompressedSize );
+-		BZ2_bzBuffToBuffDecompress( uncompressedBuffer, &uncompressedSize, buffer, nsize, 1, 0 );
++		if( !uncompressedBuffer || BZ2_bzBuffToBuffDecompress( uncompressedBuffer, &uncompressedSize, buffer, nsize, 1, 0 ) != BZ_OK
++			|| uncompressedSize != expectedSize )
++		{
++			// don't keep it: a broken map would stop every later join too. No file name tells the client
++			Con_Printf( S_ERROR "%s arrived damaged\n", filename );
++			if( uncompressedBuffer ) Mem_Free( uncompressedBuffer );
++			Mem_Free( buffer );
++			MSG_Clear( msg );
++			chan->incomingbufs[FRAG_FILE_STREAM] = NULL;
++			chan->incomingready[FRAG_FILE_STREAM] = false;
++			chan->incomingfilename[0] = 0;
++			return true;
++		}
+ 		Mem_Free( buffer );
+ 		nsize = uncompressedSize;
+ 		buffer = uncompressedBuffer;
+diff --git a/3rdparty/xash3d-fwgs/engine/common/net_http.c b/3rdparty/xash3d-fwgs/engine/common/net_http.c
+index c4492563..1e975b4e 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/net_http.c
++++ b/3rdparty/xash3d-fwgs/engine/common/net_http.c
+@@ -1161,18 +1161,19 @@ static httpserver_t *HTTP_ParseURL( const char *url )
+ HTTP_AddCustomServer
+ =======================
+ */
+-void HTTP_AddCustomServer( const char *url )
++qboolean HTTP_AddCustomServer( const char *url )
+ {
+ 	httpserver_t *server = HTTP_ParseURL( url );
+ 
+ 	if( !server )
+ 	{
+ 		Con_Printf( S_ERROR "\"%s\" is not valid url!\n", url );
+-		return;
++		return false;
+ 	}
+ 
+ 	server->next = http.first_server;
+ 	http.first_server = server;
++	return true;
+ }
+ 
+ /*
+diff --git a/3rdparty/xash3d-fwgs/engine/common/net_ws.h b/3rdparty/xash3d-fwgs/engine/common/net_ws.h
+index b534d5e7..ceaa8552 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/net_ws.h
++++ b/3rdparty/xash3d-fwgs/engine/common/net_ws.h
+@@ -86,7 +86,7 @@ static inline qboolean NET_IsLocalAddress( netadr_t adr )
+ int CL_GetSplitSize( void );
+ #endif
+ 
+-void HTTP_AddCustomServer( const char *url );
++qboolean HTTP_AddCustomServer( const char *url );
+ void HTTP_AddDownload( const char *path, int size, qboolean process, resource_t *res );
+ void HTTP_ClearCustomServers( void );
+ void HTTP_Shutdown( void );
 diff --git a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c b/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
 index 31c0c65f..926ed64b 100644
 --- a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c

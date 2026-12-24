@@ -354,6 +354,7 @@ static void ListAnswered( responder_t *self, void *request, int index )
 	Clean( s.map, sizeof( s.map ));
 	Clean( s.name, sizeof( s.name ));
 	if( strcasecmp( s.game_dir, game_dir )) return;
+	if( s.players > s.max_players ) return; // a relay for spectators: it shows 255 players and lets nobody in
 	ip.s_addr = htonl( s.ip );
 	inet_ntop( AF_INET, &ip, address, sizeof( address ));
 	list.count++;

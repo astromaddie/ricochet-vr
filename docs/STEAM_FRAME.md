@@ -91,7 +91,9 @@ An ordinary Half-Life server checks each player with Steam. The launcher starts 
 
 The engine's side of it is `cl_steam.c` in `engine.patch`. It's based on Xash3D FWGS's own, by Alibek Omarov and SNMetamorph.
 
-On 2026-12-24 I ran it on the Frame with the real Steam client. Valve's own server on my PC, which checks with Steam, logged "STEAM USERID validated" and let the player in. The helper also listed 19 public servers, and I joined an empty one without VAC for a minute, at 120 fps and 71 ms. I haven't played a match against other people yet.
+On 2026-12-24 I ran it on the Frame with the real Steam client. Valve's own server on my PC, which checks with Steam, logged "STEAM USERID validated" and let the player in. The helper also listed 19 public servers, and I joined an empty one without VAC for a minute, at 120 fps and 71 ms. Then I joined one with bots, which runs VAC, and it put the player into a two against two match at 118 to 120 fps and 63 ms. I haven't played against other people yet.
+
+If a server keeps its maps on an https address, the engine can't download from there and asks the game server for the file instead, which is slower and not always allowed. Maps already in your Ricochet folder aren't affected.
 
 Quitting tells the server that you've left. The engine I started from didn't, so the player stood there until the server gave up on it, about a minute later.
 
