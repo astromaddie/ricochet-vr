@@ -182,7 +182,7 @@ index ff720b7..61be568 100644
  	//AddButton( L( "Controls" ), L( "Change keyboard, mouse, touch and joystick settings." ), PC_CONTROLS, UI_Controls_Menu, QMF_NOTIFY );
  	AddButton( L( "Done" ), L( "Go back to the Main Menu." ), PC_DONE, VoidCb( &CMenuMultiplayer::Hide ), QMF_NOTIFY );
 diff --git a/3rdparty/mainui_cpp/menus/ServerBrowser.cpp b/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
-index b6090d9..0d0fb14 100644
+index b6090d9..9f3630e 100644
 --- a/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
 +++ b/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
 @@ -68,6 +68,7 @@ struct server_t
@@ -327,6 +327,15 @@ index b6090d9..0d0fb14 100644
  	gameList.SetupColumn( COLUMN_PLAYERS, L( "Players" ), 100.0f, true );
  	gameList.SetupColumn( COLUMN_PING, L( "Ping" ), 120.0f, true );
  	gameList.SetupColumn( COLUMN_IP, L( "IP" ), 0, true );
+@@ -1094,7 +1148,7 @@ void CMenuServerBrowser::_Init( void )
+ 	gameList.bFramedHintText = true;
+ 	gameList.bAllowSorting = true;
+ 	gameList.onChanged = VoidCb( &CMenuServerBrowser::OnChangeSelectedServer );
+-	gameList.SetSize( -20, 465 );
++	gameList.SetSize( -20, 440 ); // the filters below it stay on the screen and off the version text
+ 
+ 	tabSwitch.SetRect( 360, 230, -20, 32 );
+ 	tabSwitch.AddSwitch( L( "Direct" ));
 @@ -1112,6 +1166,16 @@ void CMenuServerBrowser::_Init( void )
  	if( !EngFuncs::CheckGameDll( ))
  		createGame->SetGrayed( true );	// server.dll is missed - remote servers only
