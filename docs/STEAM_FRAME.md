@@ -95,13 +95,15 @@ On 2026-12-24 I ran it on the Frame with the real Steam client. Valve's own serv
 
 If a server keeps its maps on an https address, the engine can't download from there and asks the game server for the file instead, which is slower and not always allowed. A map that arrives damaged is thrown away with a message.
 
-Maps, sprites and sounds you got with Valve's version load from Steam's `ricochet`, `ricochet/downloaded` and `ricochet_downloads` folders, and a server isn't asked for those again. The engine only knew the first one before. The other two come after it, so nothing in them replaces a file from that folder.
+Maps, sprites and sounds you got with Valve's version load from Steam's `ricochet`, `ricochet/downloaded` and `ricochet_downloads` folders, and a server isn't asked for those again. The engine only knew the first one before.
 
-What a server sends goes in `ricochet/downloaded` in the data folder. Programs, libraries, scripts and configs are turned down, and so are `pak`, `pk3`, `gam` and `scr`. The engine opens archives in there at the next start, so one of those could have brought in anything. An old Xash server, protocol 48, used to skip that check. A file that's already in the game is ignored, because the folder is searched before Steam's copy and a file with the right name would have replaced the original.
+`ricochet_downloads` is searched after `ricochet` and before `valve`, like in Valve's own engine. I checked that with a broken and a good map under one name on Valve's dedicated server. So a file in there can stand in for one from `valve`, as it does in Valve's version. Valve's engine doesn't read a `downloaded` folder, so both of those come last, after `valve` and the engine's own archives. They can add files and never replace one.
+
+What a server sends goes in `ricochet/downloaded` in the data folder. Programs, libraries, scripts and configs are turned down, and so are `pak`, `pk3`, `gam` and `scr`. The engine opens archives in there at the next start, so one of those could have brought in anything. An old Xash server, protocol 48, used to skip that check. A file that's already in the game is ignored. The folder used to be searched before Steam's copy, and a broken `rc_deathmatch` in there kept the real one from loading.
 
 Quitting tells the server that you've left. The engine I started from didn't, so the player stood there until the server gave up on it, about a minute later.
 
-When joining fails, the menu says why: Steam isn't running or is offline, the account doesn't own Ricochet, the server is full or wants a password, or whatever the server said.
+When joining fails, the menu says why: Steam isn't running or is offline, the account doesn't own Ricochet, the server is full or wants a password, or whatever the server said. The server list says it too when Steam or the helper isn't there.
 
 The server browser gets ordinary servers from Steam through the helper, with Steam's own ping, and Xash servers from `http://xash.su/server-list/v1/servers/ricochet`. On 2026-12-23 that second list was empty. Steam needs several seconds for its list, so it only loads again when you press Refresh.
 
@@ -127,6 +129,6 @@ Once the library entry is an ordinary one, `native/frame.sh update library PACKA
 native/frame.sh run 45 "+maxplayers 8 +bot_quota 3 +map rc_deathmatch" "render,timing" out "300:dump a|600:+attack|603:-attack"
 ```
 
-`render` draws even while the headset is in standby. `timing` logs frame times every five seconds. `dump NAME` saves both eyes before they go to SteamVR. The commands run at that many frames into the map and have to be in order.
+`render` draws even while the headset is in standby. `timing` logs frame times every five seconds. `dump NAME` saves both eyes before they go to SteamVR. The commands run at that many frames into the map and have to be in order. Don't open a menu page with `+menu_internetgames` and the like. That runs before the menu has read its texts, and the page shows names like `GameUI_OK`.
 
 `native/tests/fake_openxr.c` stands in for SteamVR on a PC. It reads head, hand and button positions from a script. I use it with an x86-64 build for everything that doesn't need the headset, and for the second player in network tests.

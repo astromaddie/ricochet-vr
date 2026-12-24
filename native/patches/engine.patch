@@ -89,7 +89,7 @@ index bdadc97a..8780b123 100644
  		if( !cl.models[i+1] )
  			continue;
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_main.c b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
-index 4502afc6..4b42a749 100644
+index 4502afc6..daf3fd49 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 +++ b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 @@ -97,9 +97,12 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
@@ -281,8 +281,8 @@ index 4502afc6..4b42a749 100644
  	NET_Config( true, true ); // allow remote
  
 +	// ordinary servers from Steam, and Xash ones from its own list
-+	if( !SteamBroker_RequestServers( ))
-+		Con_Printf( "No Steam helper, so no ordinary servers in the list\n" );
++	if( !nat && !SteamBroker_RequestServers( ))
++		CL_ShowProblem( SteamBroker_Explain( "nohelper", false ));
  	CL_SendMasterServerScanRequest();
  	NET_MasterStaticQuery();
  }
@@ -2337,24 +2337,78 @@ index a06142a2..f3229544 100644
  	initialized = true;
  }
 diff --git a/3rdparty/xash3d-fwgs/filesystem/filesystem.c b/3rdparty/xash3d-fwgs/filesystem/filesystem.c
-index e57b673e..357ee4d6 100644
+index e57b673e..873a8d7e 100644
 --- a/3rdparty/xash3d-fwgs/filesystem/filesystem.c
 +++ b/3rdparty/xash3d-fwgs/filesystem/filesystem.c
-@@ -1242,6 +1242,14 @@ void FS_AddGameHierarchy( const char *dir, uint flags )
+@@ -1242,16 +1242,26 @@ void FS_AddGameHierarchy( const char *dir, uint flags )
  			SetBits( new_flags, FS_GAMERODIR_PATH );
  
  		FS_AllowDirectPaths( true );
++#ifdef XASH_STEAM_FRAME
++		// what Valve's version downloaded. Its own engine looks here after the game's folder and before valve too
 +		if( isGameDir )
 +		{
-+			// what Valve's version downloaded, below the game's own files so nothing in there replaces them
 +			Q_snprintf( buf, sizeof( buf ), "%s/%s_downloads/", fs_rodir, dir );
 +			FS_AddGameDirectory( buf, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
-+			Q_snprintf( buf, sizeof( buf ), "%s/%s/" DEFAULT_DOWNLOADED_DIRECTORY, fs_rodir, dir );
-+			FS_AddGameDirectory( buf, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
 +		}
++#endif
  		Q_snprintf( buf, sizeof( buf ), "%s/%s/", fs_rodir, dir );
  		FS_AddGameDirectory( buf, new_flags );
  		FS_AllowDirectPaths( false );
+ 	}
+ 
++#ifndef XASH_STEAM_FRAME // FS_AddDownloaded puts it last
+ 	if( isGameDir )
+ 	{
+ 		Q_snprintf( buf, sizeof( buf ), "%s/" DEFAULT_DOWNLOADED_DIRECTORY, dir );
+ 		FS_AddGameDirectory( buf, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
+ 	}
++#endif
+ 	Q_snprintf( buf, sizeof( buf ), "%s/", dir );
+ 	FS_AddGameDirectory( buf, flags );
+ 
+@@ -1286,6 +1296,30 @@ void FS_AddGameHierarchy( const char *dir, uint flags )
+ 	}
+ }
+ 
++#ifdef XASH_STEAM_FRAME
++/*
++================
++FS_AddDownloaded
++
++What servers sent is searched last, so it can add files and never replace one from the game, valve or our own archives
++================
++*/
++static void FS_AddDownloaded( const char *dir )
++{
++	char buf[MAX_VA_STRING];
++
++	if( COM_CheckStringEmpty( fs_rodir ))
++	{
++		FS_AllowDirectPaths( true );
++		Q_snprintf( buf, sizeof( buf ), "%s/%s/" DEFAULT_DOWNLOADED_DIRECTORY, fs_rodir, dir );
++		FS_AddGameDirectory( buf, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
++		FS_AllowDirectPaths( false );
++	}
++	Q_snprintf( buf, sizeof( buf ), "%s/" DEFAULT_DOWNLOADED_DIRECTORY, dir );
++	FS_AddGameDirectory( buf, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
++}
++#endif
++
+ /*
+ ================
+ FS_Rescan
+@@ -1305,6 +1339,10 @@ void FS_Rescan( uint32_t flags, const char *language )
+ 	else
+ 		fs_language[0] = 0;
+ 
++#ifdef XASH_STEAM_FRAME
++	FS_AddDownloaded( GI->gamefolder ); // the first one added is the last one searched
++#endif
++
+ 	str = getenv( "XASH3D_EXTRAS_PAK1" );
+ 	if( COM_CheckString( str ))
+ 		FS_MountArchive_Fullpath( str, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
 diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c b/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
 index 2426d3b8..06621c95 100644
 --- a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
