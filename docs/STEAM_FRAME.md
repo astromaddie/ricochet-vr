@@ -73,6 +73,8 @@ Without antialiasing, `rc_devil` with 7 bots holds 120 fps at 2160 pixels an eye
 
 The game window stays hidden, so the engine no longer sets its swap interval. On Zink that rebuilt the window's swapchain twice on every map change.
 
+The whole sky is drawn behind everything, all the time. On maps like `rc_nebula_v4` a falling player goes through the bottom of the sky and lands outside the map, where nothing else is drawn. The original game lifts the camera above a falling player, which hides that. In VR the view stays with your head, so the lift is left out. Skies in 16-bit TGA files load too, which `rc_arena_broke` needs.
+
 ## Matches
 
 New game in the menu starts a match with three bots. The advanced options there have the number of bots, their skill and the arena rules. The console has `bot_quota`, `bot_skill`, `bot add` and `bot kick`.

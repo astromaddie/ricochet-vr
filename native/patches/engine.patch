@@ -1809,6 +1809,40 @@ index 1086c788..59f00751 100644
 -	Cvar_SetValue("vr_xhair_y", visible ? screenPos[1] : INT_MAX);
 +	// The client draws a mark in the world where the disc will hit, since discs fly level
  }
+diff --git a/3rdparty/xash3d-fwgs/engine/common/imagelib/img_tga.c b/3rdparty/xash3d-fwgs/engine/common/imagelib/img_tga.c
+index fb622e95..8e5a060e 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/imagelib/img_tga.c
++++ b/3rdparty/xash3d-fwgs/engine/common/imagelib/img_tga.c
+@@ -104,9 +104,9 @@ qboolean Image_LoadTGA( const char *name, const byte *buffer, fs_offset_t filesi
+ 	else if( targa_header.image_type == 2 || targa_header.image_type == 10 )
+ 	{
+ 		// uncompressed or RLE compressed RGB
+-		if( targa_header.pixel_size != 32 && targa_header.pixel_size != 24 )
++		if( targa_header.pixel_size != 32 && targa_header.pixel_size != 24 && targa_header.pixel_size != 16 )
+ 		{
+-			Con_DPrintf( S_ERROR "%s: (%s) Only 32 or 24 bit images supported for type 2 and 10\n", __func__, name );
++			Con_DPrintf( S_ERROR "%s: (%s) Only 32, 24 or 16 bit images supported for type 2 and 10\n", __func__, name );
+ 			return false;
+ 		}
+ 	}
+@@ -173,6 +173,17 @@ qboolean Image_LoadTGA( const char *name, const byte *buffer, fs_offset_t filesi
+ 					break;
+ 				case 2:
+ 				case 10:
++					if( targa_header.pixel_size == 16 )
++					{
++						// five bits a colour, as rc_arena_broke's sky has. The top bit is rarely a real alpha
++						const uint pixel = buf_p[0] | ( buf_p[1] << 8 );
++						buf_p += 2;
++						blue = ( pixel & 31 ) * 255 / 31;
++						green = (( pixel >> 5 ) & 31 ) * 255 / 31;
++						red = (( pixel >> 10 ) & 31 ) * 255 / 31;
++						alpha = 255;
++						break;
++					}
+ 					// 24 or 32 bit image
+ 					blue = *buf_p++;
+ 					green = *buf_p++;
 diff --git a/3rdparty/xash3d-fwgs/engine/common/net_chan.c b/3rdparty/xash3d-fwgs/engine/common/net_chan.c
 index cdfbb350..fdcc9d5d 100644
 --- a/3rdparty/xash3d-fwgs/engine/common/net_chan.c
@@ -2444,6 +2478,20 @@ index e57b673e..873a8d7e 100644
  	str = getenv( "XASH3D_EXTRAS_PAK1" );
  	if( COM_CheckString( str ))
  		FS_MountArchive_Fullpath( str, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_local.h b/3rdparty/xash3d-fwgs/ref/gl/gl_local.h
+index d4c136cb..3b491518 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_local.h
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_local.h
+@@ -499,6 +499,9 @@ void R_AliasInit( void );
+ //
+ void R_AddSkyBoxSurface( msurface_t *fa );
+ void R_ClearSkyBox( void );
++#ifdef XASH_STEAM_FRAME
++void R_FillSkyBox( void );
++#endif
+ void R_DrawSkyBox( void );
+ void R_DrawClouds( void );
+ void R_UnloadSkybox( void );
 diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c b/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
 index 2426d3b8..06621c95 100644
 --- a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
@@ -2468,3 +2516,55 @@ index 2426d3b8..06621c95 100644
  	if( !r_lockfrustum.value )
  	{
  		VectorCopy( RI.vieworg, RI.cullorigin );
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_rsurf.c b/3rdparty/xash3d-fwgs/ref/gl/gl_rsurf.c
+index 0a2f33f9..7b45f974 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_rsurf.c
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_rsurf.c
+@@ -3665,6 +3665,16 @@ void R_DrawWorld( void )
+ 		R_RenderFullbrights();
+ 		R_RenderDetails( R_HasEnabledVBO() ? 2 : 3 );
+ 
++#ifdef XASH_STEAM_FRAME
++		// Ricochet floats in its sky, and there can be places with no sky surface in view: below maps
++		// that players fall right through, and outside ones with leaks. Without this they'd be grey.
++		if( tr.skyboxTextures[0] && !RI.drawOrtho )
++		{
++			R_FillSkyBox();
++			R_DrawSkyBox();
++		}
++		else
++#endif
+ 		if( skychain )
+ 			R_DrawSkyBox();
+ 	}
+diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_warp.c b/3rdparty/xash3d-fwgs/ref/gl/gl_warp.c
+index 34d05a71..03bb01fc 100644
+--- a/3rdparty/xash3d-fwgs/ref/gl/gl_warp.c
++++ b/3rdparty/xash3d-fwgs/ref/gl/gl_warp.c
+@@ -280,6 +280,26 @@ void R_ClearSkyBox( void )
+ 	}
+ }
+ 
++#ifdef XASH_STEAM_FRAME
++/*
++==============
++R_FillSkyBox
++
++show all of every side
++==============
++*/
++void R_FillSkyBox( void )
++{
++	int	i;
++
++	for( i = 0; i < SKYBOX_MAX_SIDES; i++ )
++	{
++		RI.skyMins[0][i] = RI.skyMins[1][i] = -1.0f;
++		RI.skyMaxs[0][i] = RI.skyMaxs[1][i] = 1.0f;
++	}
++}
++#endif
++
+ /*
+ =================
+ R_AddSkyBoxSurface
