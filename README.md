@@ -52,7 +52,7 @@ With 7 bots in `rc_devil` I get a steady 120 fps at 2160 × 2160 per eye. A fram
 I use Ubuntu 24.04 in WSL. Clone it on the Linux side, because Windows line endings stop the patches from applying.
 
 ```sh
-sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu cmake ninja-build python3 curl unzip rsync git
+sudo apt install gcc-aarch64-linux-gnu g++-aarch64-linux-gnu cmake ninja-build python3 rsync git
 git clone https://github.com/astromaddie/ricochet-vr.git
 cd ricochet-vr
 git submodule update --init --recursive

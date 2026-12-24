@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the Frame package: native/build.sh [build dir] [sysroot]
 # Needs Ubuntu 24.04 (WSL is enough) with gcc-aarch64-linux-gnu, g++-aarch64-linux-gnu, cmake, ninja, python3,
-# curl, unzip and rsync, the submodules checked out, and the sysroot from native/sysroot_arm64.py.
+# rsync, the submodules checked out, and the sysroot from native/sysroot_arm64.py.
 # The sources are copied to the build folder first: waf writes beside its sources, and WSL is slow on /mnt.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,6 +15,8 @@ libs=$FRAME_SYSROOT/usr/lib/aarch64-linux-gnu
 [ -d "$libs" ] || { echo "run native/sysroot_arm64.py first" >&2; exit 1; }
 
 src=$build/src
+# Asserts name their source file, so leave the build folder out of it
+map="-ffile-prefix-map=$src/="
 package=$build/package
 mkdir -p "$src"
 cd "$build"
@@ -24,6 +26,8 @@ for p in "$here"/patches/*.patch; do
   [ -f "$p" ] || continue
   patch -d "$src" -p1 --no-backup-if-mismatch < "$p"
 done
+
+export CFLAGS="$map" CXXFLAGS="$map"
 
 # SDL2 with X11 and PulseAudio only; the engine makes a small hidden GLX window with it
 cmake -S "$src/3rdparty/SDL" -B "$build/sdl" -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -36,7 +40,7 @@ cmake --build "$build/sdl" -j"$jobs"
 cmake --install "$build/sdl" > /dev/null
 
 # The engine, with its own waf build
-flags="-isystem $FRAME_SYSROOT/usr/include -isystem $FRAME_SYSROOT/usr/include/aarch64-linux-gnu"
+flags="$map -isystem $FRAME_SYSROOT/usr/include -isystem $FRAME_SYSROOT/usr/include/aarch64-linux-gnu"
 link="-L$libs -Wl,-rpath-link,$libs -Wl,--allow-shlib-undefined"
 (
   cd "$src/3rdparty/xash3d-fwgs"

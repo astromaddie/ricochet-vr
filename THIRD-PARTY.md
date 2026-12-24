@@ -2,7 +2,7 @@
 
 | Part | Version | Licence | Where it comes from |
 | --- | --- | --- | --- |
-| Half-Life SDK and Ricochet source | b1b5cf5 | [Half-Life 1 SDK licence](game/LICENSE), free distribution only | [ValveSoftware/halflife](https://github.com/ValveSoftware/halflife) |
+| Half-Life SDK and Ricochet source | b1b5cf5 | Half-Life 1 SDK licence (`game/LICENSE`), free distribution only | [ValveSoftware/halflife](https://github.com/ValveSoftware/halflife) |
 | Xash3D FWGS with Team Beef's VR code | 50a5e77d | GPLv3 | [Team-Beef-Studios/xash3d-fwgs](https://github.com/Team-Beef-Studios/xash3d-fwgs) |
 | `cl_steam.c` in `engine.patch` | based on Xash3D FWGS's | GPLv3 | Alibek Omarov and SNMetamorph |
 | mainui_cpp | cf2714b7 | GPLv2 or later | [Team-Beef-Studios/mainui_cpp](https://github.com/Team-Beef-Studios/mainui_cpp) |
