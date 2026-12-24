@@ -27,11 +27,11 @@ To update, run the installer from a newer ZIP. It keeps the previous version bes
 | Left grip | Voice |
 | View or Menu | Game menu |
 
-You can change them in Options. The VR page there has smooth or snap turning, arm-swing throws, the eye size and the text.
+You can change them in Options. The VR pages there have smooth or snap turning, arm-swing throws, the eye size and the text.
 
 ## Bots
 
-New Game starts a match with three bots. Its advanced options have the number of bots, their skill and the arena rules. `rc_arena_tourney`, `rc_arena2` and `rc_teamarena` run arena rounds with a queue, and the other maps are deathmatch.
+New Game starts a match with three bots. Its advanced options have the number of bots, their skill and the arena rules. `rc_arena_tourney`, `rc_arena2` and `rc_teamarena` run arena rounds with a queue.
 
 ## Playing online
 
