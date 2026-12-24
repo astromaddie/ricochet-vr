@@ -89,7 +89,7 @@ index bdadc97a..8780b123 100644
  		if( !cl.models[i+1] )
  			continue;
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_main.c b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
-index 4502afc6..daf3fd49 100644
+index 4502afc6..008ef4a4 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 +++ b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 @@ -97,9 +97,12 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
@@ -106,7 +106,7 @@ index 4502afc6..daf3fd49 100644
  client_t		cl;
  client_static_t	cls;
  clgame_static_t	clgame;
-@@ -1005,49 +1008,49 @@ static void CL_GetCDKey( char *protinfo, size_t protinfosize )
+@@ -1005,49 +1008,53 @@ static void CL_GetCDKey( char *protinfo, size_t protinfosize )
  	Info_SetValueForKey( protinfo, "cdkey", key, protinfosize );
  }
  
@@ -162,7 +162,9 @@ index 4502afc6..daf3fd49 100644
 -		Con_Printf( "%s: unknown generator %s, supported are: null, revemu2003, sc2009, oldrevemu, steamemu, revemu, setti, avsmp\n", __func__, cl_ticket_generator.string );
 +	static const byte blank[512];
 +	char protinfo[MAX_INFO_STRING] = "";
++#ifndef XASH_STEAM_FRAME
 +	const char *name;
++#endif
 +	sizebuf_t send;
 +	byte send_buf[4096];
 +
@@ -170,15 +172,16 @@ index 4502afc6..daf3fd49 100644
 +	Info_SetValueForKeyf( protinfo, "unique", sizeof( protinfo ), "%i", 0xffffffff );
 +	Info_SetValueForKey( protinfo, "raw", "steam", sizeof( protinfo ));
 +	CL_GetCDKey( protinfo, sizeof( protinfo ));
- 
--	MSG_WriteBytes( send, buf, i );
++
 +	// remove keys set for legacy protocol
 +	Info_RemoveKey( cls.userinfo, "cl_maxpacket" );
 +	Info_RemoveKey( cls.userinfo, "cl_maxpayload" );
 +
++#ifndef XASH_STEAM_FRAME
 +	name = Info_ValueForKey( cls.userinfo, "name" );
 +	if( Q_strnicmp( name, "[Xash3D]", 8 ))
 +		Info_SetValueForKeyf( cls.userinfo, "name", sizeof( cls.userinfo ), "[Xash3D]%s", name );
++#endif
 +
 +	MSG_Init( &send, "GoldSrcConnect", send_buf, sizeof( send_buf ));
 +	MSG_WriteLong( &send, NET_HEADER_OUTOFBANDPACKET );
@@ -191,13 +194,14 @@ index 4502afc6..daf3fd49 100644
 +
 +	if( MSG_CheckOverflow( &send ))
 +		Con_Printf( S_ERROR "%s: %s overflow!\n", __func__, MSG_GetName( &send ) );
-+
+ 
+-	MSG_WriteBytes( send, buf, i );
 +	NET_SendPacket( NS_CLIENT, MSG_GetNumBytesWritten( &send ), MSG_GetData( &send ), adr );
 +	Con_Printf( "Trying to connect with GoldSrc 48 protocol\n" );
  }
  
  /*
-@@ -1096,37 +1099,14 @@ static void CL_SendConnectPacket( connprotocol_t proto, int challenge )
+@@ -1096,37 +1103,14 @@ static void CL_SendConnectPacket( connprotocol_t proto, int challenge )
  		Info_SetValueForKey( protinfo, "a", Q_buildarch(), sizeof( protinfo ) );
  	}
  
@@ -241,7 +245,7 @@ index 4502afc6..daf3fd49 100644
  	}
  	else if( proto == PROTO_LEGACY )
  	{
-@@ -1242,14 +1222,14 @@ static void CL_CheckForResend( void )
+@@ -1242,14 +1226,14 @@ static void CL_CheckForResend( void )
  	bandwidthTest = cls.legacymode == PROTO_CURRENT && cl_test_bandwidth.value && cls.connect_retry <= CL_TEST_RETRIES;
  	resendTime = bandwidthTest ? 1.0f : cl_resend.value;
  
@@ -258,7 +262,7 @@ index 4502afc6..daf3fd49 100644
  		return;
  	}
  
-@@ -1262,8 +1242,7 @@ static void CL_CheckForResend( void )
+@@ -1262,8 +1246,7 @@ static void CL_CheckForResend( void )
  	// only retry so many times before failure.
  	if( cls.connect_retry >= CL_CONNECTION_RETRIES )
  	{
@@ -268,7 +272,7 @@ index 4502afc6..daf3fd49 100644
  		return;
  	}
  
-@@ -1672,6 +1651,7 @@ void CL_Disconnect( void )
+@@ -1672,6 +1655,7 @@ void CL_Disconnect( void )
  
  	// send a disconnect message to the server
  	CL_SendDisconnectMessage( cls.legacymode );
@@ -276,7 +280,7 @@ index 4502afc6..daf3fd49 100644
  	CL_ClearState ();
  
  	S_StopBackgroundTrack ();
-@@ -1820,6 +1800,9 @@ static void CL_InternetServers_f( void )
+@@ -1820,6 +1804,9 @@ static void CL_InternetServers_f( void )
  
  	NET_Config( true, true ); // allow remote
  
@@ -286,7 +290,7 @@ index 4502afc6..daf3fd49 100644
  	CL_SendMasterServerScanRequest();
  	NET_MasterStaticQuery();
  }
-@@ -2025,7 +2008,7 @@ static void CL_ParseStatusMessage( netadr_t from, sizebuf_t *msg )
+@@ -2025,7 +2012,7 @@ static void CL_ParseStatusMessage( netadr_t from, sizebuf_t *msg )
  static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
  {
  	static char	s[512+8];
@@ -295,7 +299,7 @@ index 4502afc6..daf3fd49 100644
  	string host, map, gamedir, version;
  	connprotocol_t proto;
  	char *replace;
-@@ -2045,6 +2028,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
+@@ -2045,6 +2032,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
  	MSG_ReadByte( msg ); // dedicated
  	MSG_ReadByte( msg ); // operating system
  	password = MSG_ReadByte( msg );
@@ -303,7 +307,7 @@ index 4502afc6..daf3fd49 100644
  	Q_strncpy( version, MSG_ReadString( msg ), sizeof( version ));
  
  	if( MSG_CheckOverflow( msg ))
-@@ -2080,6 +2064,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
+@@ -2080,6 +2068,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
  	Info_SetValueForKeyf( s, "maxcl", sizeof( s ), "%i", maxcl );
  	Info_SetValueForKey( s, "gamedir", gamedir, sizeof( s ));
  	Info_SetValueForKey( s, "password", password ? "1" : "0", sizeof( s ));
@@ -311,7 +315,7 @@ index 4502afc6..daf3fd49 100644
  
  	// write host last so we can try to cut off too long hostnames
  	// TODO: value size limit for infostrings
-@@ -2397,12 +2382,96 @@ static void CL_Challenge( const char *c, netadr_t from )
+@@ -2397,12 +2386,96 @@ static void CL_Challenge( const char *c, netadr_t from )
  
  	// try to autodetect protocol by challenge response
  	if( !Q_strcmp( c, S2C_GOLDSRC_CHALLENGE ))
@@ -408,7 +412,7 @@ index 4502afc6..daf3fd49 100644
  static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf_t *msg )
  {
  	char formatted_msg[MAX_VA_STRING];
-@@ -2415,17 +2484,7 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
+@@ -2415,17 +2488,7 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
  		const char *s = MSG_ReadString( msg );
  		Q_snprintf( formatted_msg, sizeof( formatted_msg ), "^3Server message^7\n%s", s );
  	}
@@ -427,7 +431,7 @@ index 4502afc6..daf3fd49 100644
  
  	// in case we're in console or it's classic mainui which doesn't support messageboxes
  	if( !UI_IsVisible() || !UI_ShowMessageBox( formatted_msg ))
-@@ -2445,7 +2504,11 @@ static void CL_Reject( const char *c, const char *args, netadr_t from )
+@@ -2445,7 +2508,11 @@ static void CL_Reject( const char *c, const char *args, netadr_t from )
  	if( !CL_IsFromConnectingServer( from ))
  		return;
  
@@ -440,7 +444,7 @@ index 4502afc6..daf3fd49 100644
  
  	// a disconnect message from the server, which will happen if the server
  	// dropped the connection but it is still getting packets from us
-@@ -2744,6 +2807,11 @@ static void CL_ReadNetMessage( void )
+@@ -2744,6 +2811,11 @@ static void CL_ReadNetMessage( void )
  
  		if( Netchan_CopyFileFragments( &cls.netchan, &net_message ))
  		{
@@ -452,7 +456,22 @@ index 4502afc6..daf3fd49 100644
  			// remove from resource request stuff.
  			CL_ProcessFile( true, cls.netchan.incomingfilename );
  		}
-@@ -3173,11 +3241,6 @@ qboolean CL_PrecacheResources( void )
+@@ -3059,12 +3131,14 @@ void CL_UpdateInfo( const char *key, const char *value )
+ 		MSG_WriteString( &cls.netchan.message, cls.userinfo );
+ 		break;
+ 	case PROTO_GOLDSRC:
++#ifndef XASH_STEAM_FRAME
+ 		if( !Q_stricmp( key, "name" ) && Q_strnicmp( value, "[Xash3D]", 8 ))
+ 		{
+ 			// always prepend [Xash3D] on GoldSrc protocol :)
+ 			CL_ServerCommand( true, "setinfo \"%s\" \"[Xash3D]%s\"\n", key, value );
+ 			break;
+ 		}
++#endif
+ 		// intentional fallthrough
+ 	default:
+ 		CL_ServerCommand( true, "setinfo \"%s\" \"%s\"\n", key, value );
+@@ -3173,11 +3247,6 @@ qboolean CL_PrecacheResources( void )
  		break;
  	}
  
@@ -464,7 +483,7 @@ index 4502afc6..daf3fd49 100644
  	// then we set up all the world submodels
  	for( pRes = cl.resourcesonhand.pNext; pRes && pRes != &cl.resourcesonhand; pRes = pRes->pNext )
  	{
-@@ -3377,8 +3440,10 @@ static void CL_InitLocal( void )
+@@ -3377,8 +3446,10 @@ static void CL_InitLocal( void )
  	cl.resourcesneeded.pNext = cl.resourcesneeded.pPrev = &cl.resourcesneeded;
  	cl.resourcesonhand.pNext = cl.resourcesonhand.pPrev = &cl.resourcesonhand;
  
@@ -476,7 +495,7 @@ index 4502afc6..daf3fd49 100644
  	Cvar_RegisterVariable( &showpause );
  	Cvar_RegisterVariable( &mp_decals );
  	Cvar_RegisterVariable( &dev_overview );
-@@ -3631,6 +3696,8 @@ void Host_ClientFrame( void )
+@@ -3631,6 +3702,8 @@ void Host_ClientFrame( void )
  	// emit visible entities
  	CL_EmitEntities ();
  
@@ -485,7 +504,7 @@ index 4502afc6..daf3fd49 100644
  	// in case we lost connection
  	CL_CheckForResend ();
  
-@@ -3690,6 +3757,7 @@ void CL_Init( void )
+@@ -3690,6 +3763,7 @@ void CL_Init( void )
  		Host_Error( "can't initialize %s: %s\n", libpath, COM_GetLibraryError( ));
  
  	ID_Init();
@@ -493,7 +512,7 @@ index 4502afc6..daf3fd49 100644
  
  	cls.build_num = 0;
  	cls.initialized = true;
-@@ -3715,6 +3783,10 @@ void CL_Shutdown( void )
+@@ -3715,6 +3789,10 @@ void CL_Shutdown( void )
  		Touch_WriteConfig();
  	}
  
@@ -504,7 +523,7 @@ index 4502afc6..daf3fd49 100644
  	// IN_TouchShutdown ();
  	Joy_Shutdown ();
  	CL_CloseDemoHeader ();
-@@ -3722,6 +3794,7 @@ void CL_Shutdown( void )
+@@ -3722,6 +3800,7 @@ void CL_Shutdown( void )
  	Mobile_Shutdown ();
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
@@ -1961,6 +1980,22 @@ index b534d5e7..69cd867c 100644
  void HTTP_ClearCustomServers( void );
  void HTTP_Shutdown( void );
  void HTTP_ResetProcessState( void );
+diff --git a/3rdparty/xash3d-fwgs/engine/common/system.c b/3rdparty/xash3d-fwgs/engine/common/system.c
+index 06228ce7..2dbe4f0d 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/system.c
++++ b/3rdparty/xash3d-fwgs/engine/common/system.c
+@@ -126,7 +126,10 @@ returns username for current profile
+ */
+ const char *Sys_GetCurrentUser( void )
+ {
+-#if XASH_WIN32
++#if XASH_STEAM_FRAME
++	// everyone in a match sees the default name, so it isn't the account's
++	return "Player";
++#elif XASH_WIN32
+ 	static string	s_userName;
+ 	unsigned long size = sizeof( s_userName );
+ 
 diff --git a/3rdparty/xash3d-fwgs/engine/common/tests.h b/3rdparty/xash3d-fwgs/engine/common/tests.h
 index c80e8858..ea2e0452 100644
 --- a/3rdparty/xash3d-fwgs/engine/common/tests.h

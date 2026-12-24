@@ -42,6 +42,18 @@ index 39671e3..a695693 100644
  	char *afile = (char *)EngFuncs::COM_LoadFile( "gfx/shell/strings.lst", NULL );
  	char *pfile = afile;
  	char token[1024];
+diff --git a/3rdparty/mainui_cpp/Utils.cpp b/3rdparty/mainui_cpp/Utils.cpp
+index 45c41aa..2c09ced 100644
+--- a/3rdparty/mainui_cpp/Utils.cpp
++++ b/3rdparty/mainui_cpp/Utils.cpp
+@@ -526,7 +526,6 @@ bool UI::Names::CheckIsNameValid(const char *name)
+ 	{
+ 	{ "default", false, },
+ 	{ "unnamed", false, },
+-	{ "Player", false, },
+ 	{ "<Warrior> Player", false, },
+ 	{ "Shinji", false, },
+ 	{ "CSDuragiCOM", true },
 diff --git a/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp b/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp
 index 383a7de..c399cbf 100644
 --- a/3rdparty/mainui_cpp/controls/BackgroundBitmap.cpp

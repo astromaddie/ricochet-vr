@@ -125,19 +125,20 @@ def install_files(here, data, root):
 
 
 def first_config(data, root):
-    """Start from the game's defaults, with the player's name out of the desktop config. Without a config of
-    our own the engine would run the desktop one, with its mouse, video and rate settings."""
+    """Start from the game's defaults, with the player's colours out of the desktop config. The name there is
+    often the Steam account's, so it stays behind. Without a config of our own the engine would run the desktop one,
+    with its mouse, video and rate settings."""
     config = data / "ricochet/config.cfg"
     if config.exists() or root == data:
         return
-    names = []
+    colours = []
     try:
         for line in (root / "ricochet/config.cfg").read_text(errors="replace").splitlines():
-            if re.fullmatch(r'\s*(name|topcolor|bottomcolor)\s+"[^";]*"\s*', line):
-                names.append(line.strip())
+            if re.fullmatch(r'\s*(topcolor|bottomcolor)\s+"[^";]*"\s*', line):
+                colours.append(line.strip())
     except OSError:
         pass
-    config.write_text("\n".join(names) + "\n")
+    config.write_text("\n".join(colours) + "\n")
 
 
 def open_log(data):
