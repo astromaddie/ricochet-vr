@@ -19,6 +19,7 @@
 
 #include "StudioModelRenderer.h"
 #include "GameStudioModelRenderer.h"
+#include "vr_client.h"
 
 void Ricochet_GetSequence( int *seq, int *gaitseq );
 void Ricochet_GetOrientation( float *o, float *a );
@@ -655,6 +656,33 @@ void CGameStudioModelRenderer::RestorePlayerState( entity_state_t *pplayer )
 
 /*
 ==============================
+SpectatorIsInside
+
+Watching can put you in the middle of a player: flying into one, jumping to one, or with a wall right behind the one
+you follow. From inside, a body is a few loose pieces across the view.
+==============================
+*/
+static bool SpectatorIsInside( cl_entity_t *ent )
+{
+	static bool inside[ MAX_CLIENTS + 1 ];
+	vec3_t eye, up, right, forward, d;
+
+	if ( !VR_Active() || !ent || !ent->player || ent->index < 1 || ent->index > MAX_CLIENTS )
+		return false;
+
+	if ( !g_iUser1 )
+		return inside[ ent->index ] = false;
+
+	// the head with its offset in the room, the same for both eyes
+	IEngineStudio.GetViewInfo( eye, up, right, forward );
+	VectorSubtract( eye, ent->origin, d );
+
+	float more = inside[ ent->index ] ? 6 : 0; // so it doesn't flicker on the edge
+	return inside[ ent->index ] = sqrt( d[0] * d[0] + d[1] * d[1] ) < 24 + more && fabs( d[2] ) < 42 + more;
+}
+
+/*
+==============================
 StudioDrawPlayer
 
 ==============================
@@ -679,6 +707,10 @@ int CGameStudioModelRenderer::StudioDrawPlayer( int flags, entity_state_t *pplay
 		// Copy in client side animation data
 		SetupClientAnimation( pplayer );
 	}
+
+	// The bones and events carry on, so the body is right when it comes back
+	if ( SpectatorIsInside( IEngineStudio.GetCurrentEntity() ) )
+		flags &= ~STUDIO_RENDER;
 
 	// Call real draw function
 	iret = _StudioDrawPlayer( flags, pplayer );

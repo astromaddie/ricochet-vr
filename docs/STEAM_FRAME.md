@@ -31,7 +31,7 @@ The package ends up in `~/build/ricochet-vr/frame/package`. The last step is `ch
 
 The launcher writes its own `gameinfo.txt`, so a bot pack that changed `liblist.gam` doesn't matter. Custom maps in the game's folder load.
 
-Everything the game writes goes in `$XDG_DATA_HOME/RicochetVR`, normally `~/.local/share/RicochetVR`. `ricochet/config.cfg` has the settings and `ricochetvr.log` is the last run's log. The first start takes the player name and colours from the desktop config and nothing else.
+Everything the game writes goes in `$XDG_DATA_HOME/RicochetVR`, normally `~/.local/share/RicochetVR`. `ricochet/config.cfg` has the settings and `ricochetvr.log` is the last run's log. The first start takes the player colours from the desktop config and nothing else.
 
 ## Controls
 
@@ -83,6 +83,8 @@ Arena rounds depend on the map. `rc_arena` is a plain deathmatch map, and `rc_ar
 
 I also fixed a line in Valve's code that set the game clock to 1 second when a spectator changed targets.
 
+While you watch a match the camera can end up inside a player: you can fly into one, and the chase camera stops at a wall right behind its player. From in there the body was a few loose pieces across the view. A player whose middle is within 24 units of your head sideways and 42 up or down isn't drawn while you watch (`SpectatorIsInside`). Both eyes use the head's own position, so they always agree. Nothing changes while you play.
+
 ## Online
 
 Two copies of this port can play together over a network. One starts a match and the other joins it from the server list or with `connect ADDRESS:PORT`. The default port is 27015. Two copies on one PC need different ports, so start the host with `-port 27020`.
@@ -109,7 +111,7 @@ The server browser gets ordinary servers from Steam through the helper, with Ste
 
 I've played arena rounds between two copies of this port on Valve's own dedicated server with Valve's own Ricochet library. Discs, hits, falls, the score and the round changes matched the server's log. Nothing in the client needs the changes in this repo's server library.
 
-Other players see a normal player with "[Xash3D]" in front of the name. The engine adds that when it joins an original server, and I left it because it's honest. Your body turns with your right hand rather than your head, since that's the direction you throw.
+Other players see a normal player. Your name goes out as you typed it, and it's "Player" until you set one under Customize. The engine used to put `[Xash3D]` in front of it on original servers, and the first start used to copy the name from the desktop config, which is often the Steam account's. A name that's already saved stays. The rest of what the engine tells a server about itself is as before. Your body turns with your right hand rather than your head, since that's the direction you throw.
 
 ### Valve Anti-Cheat
 
