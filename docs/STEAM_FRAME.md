@@ -93,13 +93,17 @@ The engine's side of it is `cl_steam.c` in `engine.patch`. It's based on Xash3D 
 
 On 2026-12-24 I ran it on the Frame with the real Steam client. Valve's own server on my PC, which checks with Steam, logged "STEAM USERID validated" and let the player in. The helper also listed 19 public servers, and I joined an empty one without VAC for a minute, at 120 fps and 71 ms. Then I joined one with bots, which runs VAC, and it put the player into a two against two match at 118 to 120 fps and 63 ms. I haven't played against other people yet.
 
-If a server keeps its maps on an https address, the engine can't download from there and asks the game server for the file instead, which is slower and not always allowed. Maps already in your Ricochet folder aren't affected.
+If a server keeps its maps on an https address, the engine can't download from there and asks the game server for the file instead, which is slower and not always allowed. A map that arrives damaged is thrown away with a message.
+
+Maps, sprites and sounds you got with Valve's version load from Steam's `ricochet`, `ricochet/downloaded` and `ricochet_downloads` folders, and a server isn't asked for those again. The engine only knew the first one before. The other two come after it, so nothing in them replaces a file from that folder.
+
+What a server sends goes in `ricochet/downloaded` in the data folder. Programs, libraries, scripts and configs are turned down, and so are `pak`, `pk3`, `gam` and `scr`. The engine opens archives in there at the next start, so one of those could have brought in anything. An old Xash server, protocol 48, used to skip that check. A file that's already in the game is ignored, because the folder is searched before Steam's copy and a file with the right name would have replaced the original.
 
 Quitting tells the server that you've left. The engine I started from didn't, so the player stood there until the server gave up on it, about a minute later.
 
 When joining fails, the menu says why: Steam isn't running or is offline, the account doesn't own Ricochet, the server is full or wants a password, or whatever the server said.
 
-The server browser gets ordinary servers from Steam through the helper, with Steam's own ping, and Xash servers from `http://xash.su/server-list/v1/servers/ricochet`. On 2026-12-23 that second list was empty.
+The server browser gets ordinary servers from Steam through the helper, with Steam's own ping, and Xash servers from `http://xash.su/server-list/v1/servers/ricochet`. On 2026-12-23 that second list was empty. Steam needs several seconds for its list, so it only loads again when you press Refresh.
 
 I've played arena rounds between two copies of this port on Valve's own dedicated server with Valve's own Ricochet library. Discs, hits, falls, the score and the round changes matched the server's log. Nothing in the client needs the changes in this repo's server library.
 
@@ -107,7 +111,9 @@ Other players see a normal player with "[Xash3D]" in front of the name. The engi
 
 ### Valve Anti-Cheat
 
-The browser asks before it joins a server that runs VAC. This isn't Valve's program, and a VAC ban is permanent and covers every GoldSrc game on the account. I haven't found a report of Xash3D getting anyone VAC banned, and I haven't found Valve saying it's fine either. Some servers also run plugins that throw Xash3D players out as fake clients. That's the server's own doing and not a VAC ban.
+The browser asks before it joins a server that runs VAC. An address you type can turn out to run it too, and a server can send you on to another one, so the engine looks at what the server says when it answers and asks there as well. That's before it gets a ticket or sends your name. `+connect` on the command line stops at the question too. `cl_vac_server` holds the address you said yes to.
+
+This isn't Valve's program, and a VAC ban is permanent and covers every GoldSrc game on the account. I haven't found a report of Xash3D getting anyone VAC banned, and I haven't found Valve saying it's fine either. Some servers also run plugins that throw Xash3D players out as fake clients. That's the server's own doing and not a VAC ban.
 
 ## Install and test
 

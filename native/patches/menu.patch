@@ -126,7 +126,7 @@ index ff720b7..61be568 100644
  	//AddButton( L( "Controls" ), L( "Change keyboard, mouse, touch and joystick settings." ), PC_CONTROLS, UI_Controls_Menu, QMF_NOTIFY );
  	AddButton( L( "Done" ), L( "Go back to the Main Menu." ), PC_DONE, VoidCb( &CMenuMultiplayer::Hide ), QMF_NOTIFY );
 diff --git a/3rdparty/mainui_cpp/menus/ServerBrowser.cpp b/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
-index b6090d9..0eff936 100644
+index b6090d9..0d0fb14 100644
 --- a/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
 +++ b/3rdparty/mainui_cpp/menus/ServerBrowser.cpp
 @@ -68,6 +68,7 @@ struct server_t
@@ -145,15 +145,18 @@ index b6090d9..0eff936 100644
  	CMenuYesNoMessageBox askPassword;
  	CMenuField password;
  
-@@ -433,6 +435,7 @@ private:
+@@ -433,6 +435,10 @@ private:
  
  static server_t staticServerSelect( netadr_t(), "", false );
  static bool staticWaitingPassword = false;
 +static bool staticSecureAgreed = false;
++
++static const char *const secureQuestion = "This server runs Valve Anti-Cheat, and this isn't Valve's version of the game. "
++	"A ban can't be undone, and covers every Half-Life engine game on your account. Join anyway?";
  
  ADD_MENU3( menu_internetgames, CMenuServerBrowser, UI_InternetGames_Menu );
  ADD_MENU4( menu_langame, NULL, UI_LanGame_Menu, NULL );
-@@ -488,6 +491,7 @@ void server_t::UpdateData( void )
+@@ -488,6 +494,7 @@ void server_t::UpdateData( void )
  	snprintf( clientsstr, sizeof( clientsstr ), "%d\\%d", numcl, maxcl );
  	havePassword = !strcmp( Info_ValueForKey( info, "password" ), "1" );
  	isGoldSrc = !strcmp( Info_ValueForKey( info, "gs" ), "1" );
@@ -161,7 +164,7 @@ index b6090d9..0eff936 100644
  	isLegacy = !strcmp( Info_ValueForKey( info, "legacy" ), "1" );
  }
  
-@@ -591,7 +595,9 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
+@@ -591,7 +598,9 @@ void CMenuGameListModel::AddServerToList( netadr_t adr, const char *info, bool i
  	server_t server( adr, info, is_favorite );
  
  	server.UpdateData();
@@ -172,7 +175,7 @@ index b6090d9..0eff936 100644
  
  	if( server.ping > filterPing )
  		return;
-@@ -655,6 +661,15 @@ void CMenuServerBrowser::Connect( server_t &server )
+@@ -655,6 +664,14 @@ void CMenuServerBrowser::Connect( server_t &server )
  	// prevent refresh during connect
  	menu_internetgames->refreshTime = uiStatic.realTime + 999999;
  
@@ -183,12 +186,81 @@ index b6090d9..0eff936 100644
 +		menu_internetgames->secureBox.Show();
 +		return;
 +	}
-+	staticSecureAgreed = false;
 +
  	// ask user for password
  	if( server.havePassword )
  	{
-@@ -1085,8 +1100,8 @@ void CMenuServerBrowser::_Init( void )
+@@ -706,11 +723,47 @@ void CMenuServerBrowser::Connect( server_t &server )
+ 		}
+ 	}
+ 
++	if( server.isSecure )
++		EngFuncs::CvarSetString( "cl_vac_server", sadr ); // or the engine asks as well
++	staticSecureAgreed = false;
++
+ 	EngFuncs::ClientCmdF( false, "connect \"%s\" \"%s\"\n", sadr, prot );
+ 
+ 	UI_ConnectionProgress_Connect( "" );
+ }
+ 
++/*
++=================
++UI_VacServer_f
++
++The engine got as far as a server that runs VAC without the player having said yes to it in the list
++=================
++*/
++static void UI_VacServer_f( void )
++{
++	static CMenuYesNoMessageBox box;
++	static char address[64];
++
++	Q_strncpy( address, EngFuncs::CmdArgv( 1 ), sizeof( address ));
++	box.SetMessage( secureQuestion );
++	box.SetPositiveButton( L( "Join game" ), PC_JOIN_GAME );
++	box.HighlightChoice( CMenuYesNoMessageBox::HIGHLIGHT_NO );
++	SET_EVENT_MULTI( box.onPositive,
++	{
++		EngFuncs::CvarSetString( "cl_vac_server", address );
++		EngFuncs::ClientCmdF( false, "connect \"%s\" gs\n", address );
++		UI_ConnectionProgress_Connect( "" );
++	});
++
++	if( !UI_IsVisible( ))
++	{
++		UI_Main_Menu();
++		UI_SetActiveMenu( TRUE );
++	}
++	box.Show();
++}
++ADD_COMMAND( menu_vacserver, UI_VacServer_f );
++
+ /*
+ =================
+ CMenuServerBrowser::JoinGame
+@@ -915,9 +968,10 @@ void CMenuServerBrowser::RefreshList()
+ 
+ 		refreshTime2 = uiStatic.realTime + (EngFuncs::GetCvarFloat("cl_nat") ? 4000:1000);
+ 		refresh->SetGrayed( true );
+-		if( uiStatic.realTime + 20000 < refreshTime )
+-			refreshTime = uiStatic.realTime + 20000;
++		// Steam's list takes several seconds and starts empty, so it only comes again when it's asked for
++		refreshTime = tabSwitch.GetState() == 0 ? 0x7fffffff : uiStatic.realTime + 20000;
+ 	}
++	else refreshTime = refreshTime2; // too soon after the last one
+ }
+ 
+ void CMenuServerBrowser::ViewGameInfo()
+@@ -1025,7 +1079,7 @@ void CMenuServerBrowser::Draw( void )
+ 	if( uiStatic.realTime > refreshTime )
+ 	{
+ 		RefreshList();
+-		refreshTime = uiStatic.realTime + 20000; // refresh every 10 secs
++		if( m_bLanOnly ) refreshTime = uiStatic.realTime + 20000;
+ 	}
+ 
+ 	if( uiStatic.realTime > refreshTime2 )
+@@ -1085,8 +1139,8 @@ void CMenuServerBrowser::_Init( void )
  	gameList.SetCharSize( QM_SMALLFONT );
  	gameList.SetupColumn( COLUMN_PASSWORD, NULL, 32.0f, true );
  	gameList.SetupColumn( COLUMN_FAVORITE, NULL, 32.0f, true );
@@ -199,11 +271,11 @@ index b6090d9..0eff936 100644
  	gameList.SetupColumn( COLUMN_PLAYERS, L( "Players" ), 100.0f, true );
  	gameList.SetupColumn( COLUMN_PING, L( "Ping" ), 120.0f, true );
  	gameList.SetupColumn( COLUMN_IP, L( "IP" ), 0, true );
-@@ -1112,6 +1127,16 @@ void CMenuServerBrowser::_Init( void )
+@@ -1112,6 +1166,16 @@ void CMenuServerBrowser::_Init( void )
  	if( !EngFuncs::CheckGameDll( ))
  		createGame->SetGrayed( true );	// server.dll is missed - remote servers only
  
-+	secureBox.SetMessage( "This server runs Valve Anti-Cheat, and this isn't Valve's version of the game. A ban can't be undone, and covers every Half-Life engine game on your account. Join anyway?" );
++	secureBox.SetMessage( secureQuestion );
 +	secureBox.SetPositiveButton( L( "Join game" ), PC_JOIN_GAME );
 +	secureBox.HighlightChoice( CMenuYesNoMessageBox::HIGHLIGHT_NO );
 +	SET_EVENT_MULTI( secureBox.onPositive,
@@ -216,6 +288,24 @@ index b6090d9..0eff936 100644
  	password.bHideInput = true;
  	password.bAllowColorstrings = false;
  	password.bNumbersOnly = false;
+@@ -1134,7 +1198,7 @@ void CMenuServerBrowser::_Init( void )
+ 
+ 		EngFuncs::CvarSetString( "password", "" );
+ 		parent->password.Clear(); // we don't need entered password anymore
+-		staticWaitingPassword = false;
++		staticWaitingPassword = staticSecureAgreed = false;
+ 	});
+ 
+ 	askPassword.SetMessage( L( "GameUI_PasswordPrompt" ) );
+@@ -1313,7 +1377,7 @@ void CMenuServerBrowser::Show()
+ 	RealignButtons();
+ 
+ 	// clear out server table
+-	staticWaitingPassword = false;
++	staticWaitingPassword = staticSecureAgreed = false;
+ 	gameListModel.Flush();
+ 	gameList.SetSortingColumn( COLUMN_PING );
+ 	joinGame->SetGrayed( true );
 diff --git a/3rdparty/mainui_cpp/menus/VR.cpp b/3rdparty/mainui_cpp/menus/VR.cpp
 index c03e88a..ae13a1a 100644
 --- a/3rdparty/mainui_cpp/menus/VR.cpp

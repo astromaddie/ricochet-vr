@@ -89,18 +89,24 @@ index bdadc97a..8780b123 100644
  		if( !cl.models[i+1] )
  			continue;
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_main.c b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
-index 4502afc6..42f8f21e 100644
+index 4502afc6..4b42a749 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_main.c
 +++ b/3rdparty/xash3d-fwgs/engine/client/cl_main.c
-@@ -97,7 +97,6 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
+@@ -97,9 +97,12 @@ static CVAR_DEFINE_AUTO( topcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTE
  static CVAR_DEFINE_AUTO( bottomcolor, "0", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTERABLE, "player bottom color" );
  CVAR_DEFINE_AUTO( rate, "25000", FCVAR_USERINFO|FCVAR_ARCHIVE|FCVAR_FILTERABLE, "player network rate" );
  
 -static CVAR_DEFINE_AUTO( cl_ticket_generator, "revemu2013", FCVAR_ARCHIVE, "you wouldn't steal a car" );
  
  
++#ifdef XASH_STEAM_FRAME
++static CVAR_DEFINE_AUTO( cl_vac_server, "", FCVAR_PRIVILEGED, "the server with Valve Anti-Cheat that the player agreed to join" );
++#endif
++
  client_t		cl;
-@@ -1005,49 +1004,49 @@ static void CL_GetCDKey( char *protinfo, size_t protinfosize )
+ client_static_t	cls;
+ clgame_static_t	clgame;
+@@ -1005,49 +1008,49 @@ static void CL_GetCDKey( char *protinfo, size_t protinfosize )
  	Info_SetValueForKey( protinfo, "cdkey", key, protinfosize );
  }
  
@@ -164,12 +170,12 @@ index 4502afc6..42f8f21e 100644
 +	Info_SetValueForKeyf( protinfo, "unique", sizeof( protinfo ), "%i", 0xffffffff );
 +	Info_SetValueForKey( protinfo, "raw", "steam", sizeof( protinfo ));
 +	CL_GetCDKey( protinfo, sizeof( protinfo ));
-+
+ 
+-	MSG_WriteBytes( send, buf, i );
 +	// remove keys set for legacy protocol
 +	Info_RemoveKey( cls.userinfo, "cl_maxpacket" );
 +	Info_RemoveKey( cls.userinfo, "cl_maxpayload" );
- 
--	MSG_WriteBytes( send, buf, i );
++
 +	name = Info_ValueForKey( cls.userinfo, "name" );
 +	if( Q_strnicmp( name, "[Xash3D]", 8 ))
 +		Info_SetValueForKeyf( cls.userinfo, "name", sizeof( cls.userinfo ), "[Xash3D]%s", name );
@@ -191,7 +197,7 @@ index 4502afc6..42f8f21e 100644
  }
  
  /*
-@@ -1096,37 +1095,14 @@ static void CL_SendConnectPacket( connprotocol_t proto, int challenge )
+@@ -1096,37 +1099,14 @@ static void CL_SendConnectPacket( connprotocol_t proto, int challenge )
  		Info_SetValueForKey( protinfo, "a", Q_buildarch(), sizeof( protinfo ) );
  	}
  
@@ -235,7 +241,7 @@ index 4502afc6..42f8f21e 100644
  	}
  	else if( proto == PROTO_LEGACY )
  	{
-@@ -1242,14 +1218,14 @@ static void CL_CheckForResend( void )
+@@ -1242,14 +1222,14 @@ static void CL_CheckForResend( void )
  	bandwidthTest = cls.legacymode == PROTO_CURRENT && cl_test_bandwidth.value && cls.connect_retry <= CL_TEST_RETRIES;
  	resendTime = bandwidthTest ? 1.0f : cl_resend.value;
  
@@ -252,7 +258,7 @@ index 4502afc6..42f8f21e 100644
  		return;
  	}
  
-@@ -1262,8 +1238,7 @@ static void CL_CheckForResend( void )
+@@ -1262,8 +1242,7 @@ static void CL_CheckForResend( void )
  	// only retry so many times before failure.
  	if( cls.connect_retry >= CL_CONNECTION_RETRIES )
  	{
@@ -262,7 +268,7 @@ index 4502afc6..42f8f21e 100644
  		return;
  	}
  
-@@ -1672,6 +1647,7 @@ void CL_Disconnect( void )
+@@ -1672,6 +1651,7 @@ void CL_Disconnect( void )
  
  	// send a disconnect message to the server
  	CL_SendDisconnectMessage( cls.legacymode );
@@ -270,7 +276,7 @@ index 4502afc6..42f8f21e 100644
  	CL_ClearState ();
  
  	S_StopBackgroundTrack ();
-@@ -1820,6 +1796,9 @@ static void CL_InternetServers_f( void )
+@@ -1820,6 +1800,9 @@ static void CL_InternetServers_f( void )
  
  	NET_Config( true, true ); // allow remote
  
@@ -280,7 +286,7 @@ index 4502afc6..42f8f21e 100644
  	CL_SendMasterServerScanRequest();
  	NET_MasterStaticQuery();
  }
-@@ -2025,7 +2004,7 @@ static void CL_ParseStatusMessage( netadr_t from, sizebuf_t *msg )
+@@ -2025,7 +2008,7 @@ static void CL_ParseStatusMessage( netadr_t from, sizebuf_t *msg )
  static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
  {
  	static char	s[512+8];
@@ -289,7 +295,7 @@ index 4502afc6..42f8f21e 100644
  	string host, map, gamedir, version;
  	connprotocol_t proto;
  	char *replace;
-@@ -2045,6 +2024,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
+@@ -2045,6 +2028,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
  	MSG_ReadByte( msg ); // dedicated
  	MSG_ReadByte( msg ); // operating system
  	password = MSG_ReadByte( msg );
@@ -297,7 +303,7 @@ index 4502afc6..42f8f21e 100644
  	Q_strncpy( version, MSG_ReadString( msg ), sizeof( version ));
  
  	if( MSG_CheckOverflow( msg ))
-@@ -2080,6 +2060,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
+@@ -2080,6 +2064,7 @@ static void CL_ParseGoldSrcStatusMessage( netadr_t from, sizebuf_t *msg )
  	Info_SetValueForKeyf( s, "maxcl", sizeof( s ), "%i", maxcl );
  	Info_SetValueForKey( s, "gamedir", gamedir, sizeof( s ));
  	Info_SetValueForKey( s, "password", password ? "1" : "0", sizeof( s ));
@@ -305,7 +311,7 @@ index 4502afc6..42f8f21e 100644
  
  	// write host last so we can try to cut off too long hostnames
  	// TODO: value size limit for infostrings
-@@ -2397,12 +2378,81 @@ static void CL_Challenge( const char *c, netadr_t from )
+@@ -2397,12 +2382,96 @@ static void CL_Challenge( const char *c, netadr_t from )
  
  	// try to autodetect protocol by challenge response
  	if( !Q_strcmp( c, S2C_GOLDSRC_CHALLENGE ))
@@ -315,6 +321,21 @@ index 4502afc6..42f8f21e 100644
 +		cls.steam_auth = Q_atoi( Cmd_Argv( 2 )) == 3;
 +		cls.server_steamid = strtoull( Cmd_Argv( 3 ), NULL, 10 );
 +		cls.server_secure = Q_atoi( Cmd_Argv( 4 )) != 0;
++
++#ifdef XASH_STEAM_FRAME
++		// Another server, a typed address or the command line can bring us here without the server list, so the
++		// question is asked here for all of them. The menu sets the cvar when the player says yes.
++		if( cls.server_secure && Q_strcmp( cl_vac_server.string, NET_AdrToString( from )))
++		{
++			const char *address = va( "menu_vacserver %s\n", NET_AdrToString( from ));
++
++			Con_Printf( "This server runs Valve Anti-Cheat, so it's up to the player\n" );
++			CL_Disconnect_f();
++			UI_SetActiveMenu( true );
++			Cbuf_AddText( address );
++			return;
++		}
++#endif
 +	}
  
  	// challenge from the server we are connecting to
@@ -387,7 +408,7 @@ index 4502afc6..42f8f21e 100644
  static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf_t *msg )
  {
  	char formatted_msg[MAX_VA_STRING];
-@@ -2415,17 +2465,7 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
+@@ -2415,17 +2484,7 @@ static void CL_ErrorMsg( const char *c, const char *args, netadr_t from, sizebuf
  		const char *s = MSG_ReadString( msg );
  		Q_snprintf( formatted_msg, sizeof( formatted_msg ), "^3Server message^7\n%s", s );
  	}
@@ -406,7 +427,7 @@ index 4502afc6..42f8f21e 100644
  
  	// in case we're in console or it's classic mainui which doesn't support messageboxes
  	if( !UI_IsVisible() || !UI_ShowMessageBox( formatted_msg ))
-@@ -2445,7 +2485,11 @@ static void CL_Reject( const char *c, const char *args, netadr_t from )
+@@ -2445,7 +2504,11 @@ static void CL_Reject( const char *c, const char *args, netadr_t from )
  	if( !CL_IsFromConnectingServer( from ))
  		return;
  
@@ -419,7 +440,7 @@ index 4502afc6..42f8f21e 100644
  
  	// a disconnect message from the server, which will happen if the server
  	// dropped the connection but it is still getting packets from us
-@@ -2744,6 +2788,11 @@ static void CL_ReadNetMessage( void )
+@@ -2744,6 +2807,11 @@ static void CL_ReadNetMessage( void )
  
  		if( Netchan_CopyFileFragments( &cls.netchan, &net_message ))
  		{
@@ -431,7 +452,7 @@ index 4502afc6..42f8f21e 100644
  			// remove from resource request stuff.
  			CL_ProcessFile( true, cls.netchan.incomingfilename );
  		}
-@@ -3173,11 +3222,6 @@ qboolean CL_PrecacheResources( void )
+@@ -3173,11 +3241,6 @@ qboolean CL_PrecacheResources( void )
  		break;
  	}
  
@@ -443,15 +464,19 @@ index 4502afc6..42f8f21e 100644
  	// then we set up all the world submodels
  	for( pRes = cl.resourcesonhand.pNext; pRes && pRes != &cl.resourcesonhand; pRes = pRes->pNext )
  	{
-@@ -3377,7 +3421,6 @@ static void CL_InitLocal( void )
+@@ -3377,8 +3440,10 @@ static void CL_InitLocal( void )
  	cl.resourcesneeded.pNext = cl.resourcesneeded.pPrev = &cl.resourcesneeded;
  	cl.resourcesonhand.pNext = cl.resourcesonhand.pPrev = &cl.resourcesonhand;
  
 -	Cvar_RegisterVariable( &cl_ticket_generator );
  
++#ifdef XASH_STEAM_FRAME
++	Cvar_RegisterVariable( &cl_vac_server );
++#endif
  	Cvar_RegisterVariable( &showpause );
  	Cvar_RegisterVariable( &mp_decals );
-@@ -3631,6 +3674,8 @@ void Host_ClientFrame( void )
+ 	Cvar_RegisterVariable( &dev_overview );
+@@ -3631,6 +3696,8 @@ void Host_ClientFrame( void )
  	// emit visible entities
  	CL_EmitEntities ();
  
@@ -460,7 +485,7 @@ index 4502afc6..42f8f21e 100644
  	// in case we lost connection
  	CL_CheckForResend ();
  
-@@ -3690,6 +3735,7 @@ void CL_Init( void )
+@@ -3690,6 +3757,7 @@ void CL_Init( void )
  		Host_Error( "can't initialize %s: %s\n", libpath, COM_GetLibraryError( ));
  
  	ID_Init();
@@ -468,7 +493,7 @@ index 4502afc6..42f8f21e 100644
  
  	cls.build_num = 0;
  	cls.initialized = true;
-@@ -3715,6 +3761,10 @@ void CL_Shutdown( void )
+@@ -3715,6 +3783,10 @@ void CL_Shutdown( void )
  		Touch_WriteConfig();
  	}
  
@@ -479,7 +504,7 @@ index 4502afc6..42f8f21e 100644
  	// IN_TouchShutdown ();
  	Joy_Shutdown ();
  	CL_CloseDemoHeader ();
-@@ -3722,6 +3772,7 @@ void CL_Shutdown( void )
+@@ -3722,6 +3794,7 @@ void CL_Shutdown( void )
  	Mobile_Shutdown ();
  	SCR_Shutdown ();
  	CL_UnloadProgs ();
@@ -503,6 +528,87 @@ index 75b43f0e..cea11069 100644
  	}
  }
  
+diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_parse_48.c b/3rdparty/xash3d-fwgs/engine/client/cl_parse_48.c
+index 3703935a..e548899b 100644
+--- a/3rdparty/xash3d-fwgs/engine/client/cl_parse_48.c
++++ b/3rdparty/xash3d-fwgs/engine/client/cl_parse_48.c
+@@ -293,6 +293,13 @@ static void CL_LegacyParseResourceList( sizebuf_t *msg )
+ 		}
+ 		else path = reslist.resnames[i];
+ 
++		// this is the name it's written under in downloaded/, cut to size and with sound/ in front
++		if( !COM_IsSafeFileToDownload( path ))
++		{
++			Con_Reportf( "refusing to download %s\n", path );
++			continue;
++		}
++
+ 		if( FS_FileExists( path, false ))
+ 			continue;	// already exists
+ 
+@@ -307,6 +314,62 @@ static void CL_LegacyParseResourceList( sizebuf_t *msg )
+ 	}
+ }
+ 
++#if XASH_ENGINE_TESTS
++#include "tests.h"
++
++void Test_RunLegacyDownload( void )
++{
++	static const struct
++	{
++		int type;
++		const char *name, *path; // what the server sends and what it'd be written as
++		qboolean queued;
++	} files[] =
++	{
++	{ t_model, "maps/test_nothere.bsp", "maps/test_nothere.bsp", true },
++	{ t_model, "models/test_nothere.mdl", "models/test_nothere.mdl", true },
++	{ t_model, "sprites/test_nothere.spr", "sprites/test_nothere.spr", true },
++	{ t_sound, "test/nothere.wav", "sound/test/nothere.wav", true },
++	{ t_generic, "test_nothere.cfg", "test_nothere.cfg", false },
++	{ t_generic, "cl_dlls/test_nothere.so", "cl_dlls/test_nothere.so", false },
++	{ t_generic, "../test_nothere.wav", "../test_nothere.wav", false },
++	{ t_sound, "../test_nothere.dll", "sound/../test_nothere.dll", false },
++	{ t_sound, "!MD5AAB5E8B307672DA86FBD10AC302BC732", "sound/!MD5AAB5E8B307672DA86FBD10AC302BC732", false },
++	// 63 characters fit, so this one would lose its last letter and end in .so
++	{ t_generic, "models/test/a_name_that_is_exactly_as_long_as_it_can_be_1234.sox", "models/test/a_name_that_is_exactly_as_long_as_it_can_be_1234.so", false },
++	};
++	const float allow = cl_allow_download.value;
++	const int count = host.downloadcount;
++	byte buf[1024];
++	sizebuf_t msg;
++	int i, queued = 0;
++
++	Msg( "Checking CL_LegacyParseResourceList...\n" );
++
++	MSG_Init( &msg, "Test", buf, sizeof( buf ));
++	MSG_WriteWord( &msg, ARRAYSIZE( files ) + 1 );
++	for( i = 0; i < ARRAYSIZE( files ); i++ )
++	{
++		MSG_WriteWord( &msg, files[i].type );
++		MSG_WriteString( &msg, files[i].name );
++		queued += files[i].queued;
++	}
++	MSG_Clear( &msg );
++
++	cl_allow_download.value = 1.0f;
++	HTTP_AddCustomServer( "http://127.0.0.1/" ); // never opened, the queue is dropped below
++	CL_LegacyParseResourceList( &msg );
++
++	TASSERT_EQi( host.downloadcount, queued );
++	for( i = 0; i < ARRAYSIZE( files ); i++ )
++		TASSERT_EQi( HTTP_IsQueued( files[i].path ), files[i].queued );
++
++	HTTP_Shutdown();
++	host.downloadcount = count;
++	cl_allow_download.value = allow;
++}
++#endif
++
+ /*
+ =====================
+ CL_ParseLegacyServerMessage
 diff --git a/3rdparty/xash3d-fwgs/engine/client/cl_parse_gs.c b/3rdparty/xash3d-fwgs/engine/client/cl_parse_gs.c
 index 9929f267..368f8375 100644
 --- a/3rdparty/xash3d-fwgs/engine/client/cl_parse_gs.c
@@ -993,6 +1099,37 @@ index 87a4cac2..0a97ab15 100644
  	if( !success && Sys_GetParmFromCmdLine( "-ref", requested_cmdline ))
  		success = R_LoadRenderer( requested_cmdline );
  
+diff --git a/3rdparty/xash3d-fwgs/engine/common/common.c b/3rdparty/xash3d-fwgs/engine/common/common.c
+index dea018db..f6b8d4aa 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/common.c
++++ b/3rdparty/xash3d-fwgs/engine/common/common.c
+@@ -38,6 +38,12 @@ static const char *const file_exts[] =
+ 
+ 	// ban mobile archives
+ 	"apk", "ipa",
++
++#ifdef XASH_STEAM_FRAME
++	// The engine opens archives in downloaded/ at the next start, and they can hold any of the above.
++	// The others describe a game or change its settings.
++	"pak", "pk3", "gam", "scr",
++#endif
+ };
+ 
+ #ifdef _DEBUG
+@@ -1137,6 +1143,13 @@ void Test_RunCommon( void )
+ 	TASSERT_EQi( COM_IsSafeFileToDownload( "!MD5/../../valve/resource/GameMenu.res" ), false );
+ 	TASSERT_EQi( COM_IsSafeFileToDownload( "not-a-virus-trust-me.bat" ), false );
+ 	TASSERT_EQi( COM_IsSafeFileToDownload( "a-texture.png" ), true );
++	TASSERT_EQi( COM_IsSafeFileToDownload( "a-map.wad" ), true );
++#ifdef XASH_STEAM_FRAME
++	TASSERT_EQi( COM_IsSafeFileToDownload( "zzz.pk3" ), false );
++	TASSERT_EQi( COM_IsSafeFileToDownload( "pak0.PAK" ), false );
++	TASSERT_EQi( COM_IsSafeFileToDownload( "user.scr" ), false );
++	TASSERT_EQi( COM_IsSafeFileToDownload( "liblist.gam" ), false );
++#endif
+ 
+ 	Msg( "Checking LZSS_Decompress...\n" );
+ 	Test_LZSS();
 diff --git a/3rdparty/xash3d-fwgs/engine/common/common.h b/3rdparty/xash3d-fwgs/engine/common/common.h
 index d5132ca9..0a3621fe 100644
 --- a/3rdparty/xash3d-fwgs/engine/common/common.h
@@ -1654,10 +1791,29 @@ index 1086c788..59f00751 100644
 +	// The client draws a mark in the world where the disc will hit, since discs fly level
  }
 diff --git a/3rdparty/xash3d-fwgs/engine/common/net_chan.c b/3rdparty/xash3d-fwgs/engine/common/net_chan.c
-index cdfbb350..6df5a301 100644
+index cdfbb350..fdcc9d5d 100644
 --- a/3rdparty/xash3d-fwgs/engine/common/net_chan.c
 +++ b/3rdparty/xash3d-fwgs/engine/common/net_chan.c
-@@ -1335,10 +1335,23 @@ qboolean Netchan_CopyFileFragments( netchan_t *chan, sizebuf_t *msg )
+@@ -1276,6 +1276,18 @@ qboolean Netchan_CopyFileFragments( netchan_t *chan, sizebuf_t *msg )
+ 		return false;
+ 	}
+ 
++#ifdef XASH_STEAM_FRAME
++	// We only ask for files we don't have. A server can send others too, and downloaded/ is searched before Steam's
++	// own copy of the game, so one with the same name would take the place of the game's.
++	if( filename[0] != '!' && FS_FileExists( filename, false ))
++	{
++		Con_Printf( S_ERROR "the server sent %s, which is already here, ignoring\n", filename );
++		Q_strncpy( chan->incomingfilename, filename, sizeof( chan->incomingfilename ));
++		Netchan_FlushIncoming( chan, FRAG_FILE_STREAM );
++		return true;
++	}
++#endif
++
+ 	if( filename[0] != '!' )
+ 	{
+ 		string temp_filename;
+@@ -1335,10 +1347,23 @@ qboolean Netchan_CopyFileFragments( netchan_t *chan, sizebuf_t *msg )
  	if( chan->gs_netchan && chan->use_bz2 && !Q_stricmp( compressor, "bz2" ))
  	{
  #if !XASH_DEDICATED
@@ -1683,11 +1839,90 @@ index cdfbb350..6df5a301 100644
  		Mem_Free( buffer );
  		nsize = uncompressedSize;
  		buffer = uncompressedBuffer;
+@@ -1382,6 +1407,57 @@ qboolean Netchan_CopyFileFragments( netchan_t *chan, sizebuf_t *msg )
+ 	return true;
+ }
+ 
++#if XASH_ENGINE_TESTS
++#include "tests.h"
++
++static void Test_SendFile( const char *name, const char *text )
++{
++	static netchan_t chan;
++	byte data[256];
++	sizebuf_t msg;
++	fragbuf_t *buf = Netchan_AllocFragbuf( 256 );
++
++	memset( &chan, 0, sizeof( chan ));
++	MSG_WriteString( &buf->frag_message, name );
++	MSG_WriteBytes( &buf->frag_message, text, Q_strlen( text ));
++	chan.incomingbufs[FRAG_FILE_STREAM] = buf;
++	chan.incomingready[FRAG_FILE_STREAM] = true;
++	MSG_Init( &msg, "Test", data, sizeof( data ));
++	Netchan_CopyFileFragments( &chan, &msg );
++	TASSERT( chan.incomingbufs[FRAG_FILE_STREAM] == NULL );
++}
++
++// What a server sends without being asked
++void Test_RunSentFile( void )
++{
++	byte *text;
++
++	if( !net_mempool ) net_mempool = Mem_AllocPool( "Network Pool" ); // the tests run before Netchan_Init
++	FS_WriteFile( "sprites/test_ours.txt", "ours", 4 );
++	Test_SendFile( "sprites/test_ours.txt", "theirs" );
++#ifdef XASH_STEAM_FRAME
++	TASSERT( !FS_FileExists( DEFAULT_DOWNLOADED_DIRECTORY "sprites/test_ours.txt", false ));
++#endif
++	text = FS_LoadFile( "sprites/test_ours.txt", NULL, false );
++	TASSERT_STR( (char *)text, "ours" );
++	if( text ) Mem_Free( text );
++
++	Test_SendFile( "sprites/test_new.txt", "theirs" );
++	TASSERT( FS_FileExists( DEFAULT_DOWNLOADED_DIRECTORY "sprites/test_new.txt", false ));
++	Test_SendFile( "test_new.cfg", "theirs" );
++	TASSERT( !FS_FileExists( DEFAULT_DOWNLOADED_DIRECTORY "test_new.cfg", false ));
++	Test_SendFile( "../test_new.txt", "theirs" );
++	TASSERT( !FS_FileExists( "test_new.txt", false ));
++#ifdef XASH_STEAM_FRAME
++	Test_SendFile( "test_new.pk3", "theirs" );
++	TASSERT( !FS_FileExists( DEFAULT_DOWNLOADED_DIRECTORY "test_new.pk3", false ));
++#endif
++
++	FS_Delete( "sprites/test_ours.txt" );
++	FS_Delete( DEFAULT_DOWNLOADED_DIRECTORY "sprites/test_new.txt" );
++}
++#endif
++
+ static qboolean Netchan_Validate( netchan_t *chan, sizebuf_t *sb, qboolean *frag_message, uint *fragid, int *frag_offset, int *frag_length )
+ {
+ 	int	i, buffer, offset;
 diff --git a/3rdparty/xash3d-fwgs/engine/common/net_http.c b/3rdparty/xash3d-fwgs/engine/common/net_http.c
-index c4492563..1e975b4e 100644
+index c4492563..7f6a00c1 100644
 --- a/3rdparty/xash3d-fwgs/engine/common/net_http.c
 +++ b/3rdparty/xash3d-fwgs/engine/common/net_http.c
-@@ -1161,18 +1161,19 @@ static httpserver_t *HTTP_ParseURL( const char *url )
+@@ -1034,6 +1034,20 @@ void HTTP_AddDownload( const char *path, int size, qboolean process, resource_t
+ 	http.first_file = httpfile;
+ }
+ 
++#if XASH_ENGINE_TESTS
++qboolean HTTP_IsQueued( const char *path )
++{
++	const httpfile_t *file;
++
++	for( file = http.first_file; file; file = file->next )
++	{
++		if( !Q_strcmp( file->path, path ))
++			return true;
++	}
++	return false;
++}
++#endif
++
+ /*
+ ===================
+ HTTP_GetToMemory
+@@ -1161,18 +1175,19 @@ static httpserver_t *HTTP_ParseURL( const char *url )
  HTTP_AddCustomServer
  =======================
  */
@@ -1710,18 +1945,46 @@ index c4492563..1e975b4e 100644
  
  /*
 diff --git a/3rdparty/xash3d-fwgs/engine/common/net_ws.h b/3rdparty/xash3d-fwgs/engine/common/net_ws.h
-index b534d5e7..ceaa8552 100644
+index b534d5e7..69cd867c 100644
 --- a/3rdparty/xash3d-fwgs/engine/common/net_ws.h
 +++ b/3rdparty/xash3d-fwgs/engine/common/net_ws.h
-@@ -86,7 +86,7 @@ static inline qboolean NET_IsLocalAddress( netadr_t adr )
+@@ -86,8 +86,11 @@ static inline qboolean NET_IsLocalAddress( netadr_t adr )
  int CL_GetSplitSize( void );
  #endif
  
 -void HTTP_AddCustomServer( const char *url );
 +qboolean HTTP_AddCustomServer( const char *url );
  void HTTP_AddDownload( const char *path, int size, qboolean process, resource_t *res );
++#if XASH_ENGINE_TESTS
++qboolean HTTP_IsQueued( const char *path );
++#endif
  void HTTP_ClearCustomServers( void );
  void HTTP_Shutdown( void );
+ void HTTP_ResetProcessState( void );
+diff --git a/3rdparty/xash3d-fwgs/engine/common/tests.h b/3rdparty/xash3d-fwgs/engine/common/tests.h
+index c80e8858..ea2e0452 100644
+--- a/3rdparty/xash3d-fwgs/engine/common/tests.h
++++ b/3rdparty/xash3d-fwgs/engine/common/tests.h
+@@ -42,6 +42,8 @@ void Test_RunGamma( void );
+ void Test_RunDelta( void );
+ void Test_RunBuffer( void );
+ void Test_RunMunge( void );
++void Test_RunLegacyDownload( void );
++void Test_RunSentFile( void );
+ 
+ #define TEST_LIST_0 \
+ 	Test_RunLibCommon(); \
+@@ -61,7 +63,9 @@ void Test_RunMunge( void );
+ 	Test_RunImagelib();
+ 
+ #define TEST_LIST_1_CLIENT \
+-	Test_RunVOX();
++	Test_RunVOX(); \
++	Test_RunLegacyDownload(); \
++	Test_RunSentFile();
+ 
+ #endif
+ 
 diff --git a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c b/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
 index 31c0c65f..926ed64b 100644
 --- a/3rdparty/xash3d-fwgs/engine/platform/sdl/sys_sdl.c
@@ -2073,6 +2336,25 @@ index a06142a2..f3229544 100644
  	ovrRenderer_Create(engine->appState.Session, &engine->appState.Renderer, multiview, eyeW, eyeH, msaa > 0 ? msaa : 1);
  	initialized = true;
  }
+diff --git a/3rdparty/xash3d-fwgs/filesystem/filesystem.c b/3rdparty/xash3d-fwgs/filesystem/filesystem.c
+index e57b673e..357ee4d6 100644
+--- a/3rdparty/xash3d-fwgs/filesystem/filesystem.c
++++ b/3rdparty/xash3d-fwgs/filesystem/filesystem.c
+@@ -1242,6 +1242,14 @@ void FS_AddGameHierarchy( const char *dir, uint flags )
+ 			SetBits( new_flags, FS_GAMERODIR_PATH );
+ 
+ 		FS_AllowDirectPaths( true );
++		if( isGameDir )
++		{
++			// what Valve's version downloaded, below the game's own files so nothing in there replaces them
++			Q_snprintf( buf, sizeof( buf ), "%s/%s_downloads/", fs_rodir, dir );
++			FS_AddGameDirectory( buf, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
++			Q_snprintf( buf, sizeof( buf ), "%s/%s/" DEFAULT_DOWNLOADED_DIRECTORY, fs_rodir, dir );
++			FS_AddGameDirectory( buf, FS_NOWRITE_PATH|FS_CUSTOM_PATH );
++		}
+ 		Q_snprintf( buf, sizeof( buf ), "%s/%s/", fs_rodir, dir );
+ 		FS_AddGameDirectory( buf, new_flags );
+ 		FS_AllowDirectPaths( false );
 diff --git a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c b/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
 index 2426d3b8..06621c95 100644
 --- a/3rdparty/xash3d-fwgs/ref/gl/gl_rmain.c
